@@ -1,4 +1,3 @@
-import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -12,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
+import { useState, useEffect } from "react";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { ScreenContainer } from "@/components/screen-container";
@@ -26,16 +26,39 @@ function ItemCard({
   item,
   onDelete,
   onAdjustSpec,
+  onQuickAdjust,
 }: {
   item: InventoryItem;
   onDelete: () => void;
   onAdjustSpec: (spec: ItemSpec) => void;
+  onQuickAdjust: (spec: ItemSpec, type: "in" | "out") => void;
 }) {
   const colors = useColors();
   const [expanded, setExpanded] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [longPressTimer, setLongPressTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
   const totalQty = item.specs.reduce((sum, s) => sum + s.quantity, 0);
 
   const router = useRouter();
+
+  const handleLongPress = () => {
+    setShowMenu(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  const handlePressIn = () => {
+    const timer = setTimeout(() => {
+      handleLongPress();
+    }, 500) as unknown as ReturnType<typeof setTimeout>;
+    setLongPressTimer(timer);
+  };
+
+  const handlePressOut = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      setLongPressTimer(null);
+    }
+  };
 
   return (
     <View style={[styles.itemContainer, { backgroundColor: colors.surface }]}>
@@ -45,7 +68,9 @@ function ItemCard({
           styles.itemHeader,
           { opacity: pressed ? 0.85 : 1 },
         ]}
-        onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
+        onPress={() => setExpanded(!expanded)}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
       >
         <View style={styles.itemHeaderLeft}>
           <View style={styles.itemIcon}>
@@ -110,13 +135,22 @@ function ItemCard({
                     </Text>
                   </View>
                   <TouchableOpacity
-                    style={[styles.adjustBtn, { backgroundColor: colors.primary + "18" }]}
+                    style={[styles.quickBtn, { backgroundColor: colors.success + "18" }]}
                     onPress={(e) => {
                       e.stopPropagation();
-                      onAdjustSpec(spec);
+                      onQuickAdjust(spec, "in");
                     }}
                   >
-                    <IconSymbol name="pencil" size={16} color={colors.primary} />
+                    <IconSymbol name="arrow.up" size={14} color={colors.success} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.quickBtn, { backgroundColor: colors.error + "18" }]}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      onQuickAdjust(spec, "out");
+                    }}
+                  >
+                    <IconSymbol name="arrow.down" size={14} color={colors.error} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -125,46 +159,66 @@ function ItemCard({
         </View>
       )}
 
-      {/* 刪除按鈕 */}
-      {expanded && (
-        <Pressable
-          style={[styles.deleteBtn, { backgroundColor: colors.error + "18" }]}
-          onPress={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-        >
-          <IconSymbol name="trash" size={16} color={colors.error} />
-          <Text style={[styles.deleteBtnText, { color: colors.error }]}>刪除商品</Text>
-        </Pressable>
+      {/* 長按菜單 */}
+      {showMenu && (
+        <View style={[styles.contextMenu, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Pressable
+            style={[styles.menuItem, { borderBottomColor: colors.border }]}
+            onPress={() => {
+              setShowMenu(false);
+              router.push({ pathname: "/item/[id]", params: { id: item.id } });
+            }}
+          >
+            <IconSymbol name="pencil" size={16} color={colors.primary} />
+            <Text style={[styles.menuItemText, { color: colors.primary }]}>編輯商品</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.menuItem, { borderBottomColor: colors.border }]}
+            onPress={() => {
+              setShowMenu(false);
+              onDelete();
+            }}
+          >
+            <IconSymbol name="trash" size={16} color={colors.error} />
+            <Text style={[styles.menuItemText, { color: colors.error }]}>刪除商品</Text>
+          </Pressable>
+          <Pressable
+            style={styles.menuItem}
+            onPress={() => setShowMenu(false)}
+          >
+            <IconSymbol name="xmark" size={16} color={colors.muted} />
+            <Text style={[styles.menuItemText, { color: colors.muted }]}>關閉</Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );
 }
 
-// ==================== 調整 Modal ====================
-function AdjustModal({
+// ==================== 快速調整 Modal ====================
+function QuickAdjustModal({
   visible,
   item,
   spec,
+  type,
   onClose,
-  onAdjust,
+  onConfirm,
 }: {
   visible: boolean;
   item: InventoryItem | null;
   spec: ItemSpec | null;
+  type: "in" | "out" | null;
   onClose: () => void;
-  onAdjust: (delta: number, notes: string, type: OperationType) => Promise<void>;
+  onConfirm: (delta: number, notes: string) => Promise<void>;
 }) {
   const colors = useColors();
   const [delta, setDelta] = useState("1");
   const [notes, setNotes] = useState("");
-  const [type, setType] = useState<OperationType>("out");
   const [loading, setLoading] = useState(false);
 
-  if (!spec || !item) return null;
+  if (!spec || !item || !type) return null;
 
-  const handleAdjust = async () => {
+  const handleConfirm = async () => {
     const num = parseInt(delta, 10);
     if (isNaN(num) || num <= 0) {
       Alert.alert("錯誤", "請輸入有效的數量");
@@ -173,10 +227,9 @@ function AdjustModal({
 
     setLoading(true);
     try {
-      await onAdjust(type === "in" ? num : -num, notes, type);
+      await onConfirm(type === "in" ? num : -num, notes);
       setDelta("1");
       setNotes("");
-      setType("out");
       onClose();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
@@ -185,6 +238,9 @@ function AdjustModal({
       setLoading(false);
     }
   };
+
+  const typeLabel = type === "in" ? "入庫" : "出庫";
+  const typeColor = type === "in" ? colors.success : colors.error;
 
   return (
     <Modal visible={visible} transparent animationType="slide">
@@ -195,7 +251,7 @@ function AdjustModal({
         <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
           <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
             <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-              調整 {item.name} - {spec.name}
+              {typeLabel} {item.name} - {spec.name}
             </Text>
             <Pressable onPress={onClose}>
               <IconSymbol name="xmark" size={20} color={colors.muted} />
@@ -203,32 +259,6 @@ function AdjustModal({
           </View>
 
           <View style={styles.modalBody}>
-            {/* 操作類型 */}
-            <View style={styles.typeSelector}>
-              {(["in", "out", "adjust"] as OperationType[]).map((t) => (
-                <Pressable
-                  key={t}
-                  style={[
-                    styles.typeBtn,
-                    {
-                      backgroundColor: type === t ? colors.primary : colors.background,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  onPress={() => setType(t)}
-                >
-                  <Text
-                    style={[
-                      styles.typeBtnText,
-                      { color: type === t ? "#fff" : colors.foreground },
-                    ]}
-                  >
-                    {t === "in" ? "入庫" : t === "out" ? "出庫" : "調整"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
             {/* 當前庫存 */}
             <View style={[styles.infoBox, { backgroundColor: colors.background }]}>
               <Text style={[styles.infoLabel, { color: colors.muted }]}>當前庫存</Text>
@@ -254,6 +284,7 @@ function AdjustModal({
                 keyboardType="number-pad"
                 placeholder="0"
                 placeholderTextColor={colors.muted}
+                autoFocus
               />
             </View>
 
@@ -288,12 +319,12 @@ function AdjustModal({
                 <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>取消</Text>
               </Pressable>
               <Pressable
-                style={[styles.confirmBtn, { backgroundColor: colors.primary, opacity: loading ? 0.6 : 1 }]}
-                onPress={handleAdjust}
+                style={[styles.confirmBtn, { backgroundColor: typeColor, opacity: loading ? 0.6 : 1 }]}
+                onPress={handleConfirm}
                 disabled={loading}
               >
                 <Text style={styles.confirmBtnText}>
-                  {loading ? "處理中..." : "確認"}
+                  {loading ? "處理中..." : typeLabel}
                 </Text>
               </Pressable>
             </View>
@@ -312,7 +343,11 @@ export default function InventoryScreen() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
-  const [adjusting, setAdjusting] = useState<{ item: InventoryItem; spec: ItemSpec } | null>(null);
+  const [quickAdjust, setQuickAdjust] = useState<{
+    item: InventoryItem;
+    spec: ItemSpec;
+    type: "in" | "out";
+  } | null>(null);
 
   // 載入分類
   useEffect(() => {
@@ -320,7 +355,7 @@ export default function InventoryScreen() {
   }, []);
 
   // 過濾商品
-  const filtered = state.items.filter((item) => {
+  const filtered = state.items.filter((item: InventoryItem) => {
     const matchSearch = item.name.toLowerCase().includes(search.toLowerCase());
     const matchCategory = !selectedCategory || item.category === selectedCategory;
     return matchSearch && matchCategory;
@@ -328,7 +363,7 @@ export default function InventoryScreen() {
 
   // 刪除商品
   const handleDeleteItem = (item: InventoryItem) => {
-    Alert.alert("刪除商品", `確定要刪除「${item.name}」吗？`, [
+    Alert.alert("刪除商品", `確定要刪除「${item.name}」嗎？`, [
       { text: "取消", style: "cancel" },
       {
         text: "刪除",
@@ -340,15 +375,11 @@ export default function InventoryScreen() {
     ]);
   };
 
-  // 調整庫存
-  const handleAdjustSpec = async (
-    delta: number,
-    notes: string,
-    type: OperationType
-  ) => {
-    if (!adjusting) return;
+  // 快速調整庫存
+  const handleQuickAdjust = async (delta: number, notes: string) => {
+    if (!quickAdjust) return;
 
-    const { item, spec } = adjusting;
+    const { item, spec, type } = quickAdjust;
     const newQuantity = spec.quantity + delta;
 
     if (newQuantity < 0) {
@@ -366,9 +397,7 @@ export default function InventoryScreen() {
 
     await updateItem(updatedItem);
     await adjustSpecQuantity(item.id, spec.id, delta, type, notes);
-
-    setAdjusting(null);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setQuickAdjust(null);
   };
 
   return (
@@ -404,7 +433,7 @@ export default function InventoryScreen() {
 
       {/* 分類篩選 */}
       <FlatList
-        data={[{ id: "all", name: "全部" }, ...categories.map((c) => ({ id: c, name: c }))]}
+        data={[{ id: "all", name: "全部" }, ...categories.map((c: string) => ({ id: c, name: c }))]}
         keyExtractor={(item) => item.id}
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -460,19 +489,26 @@ export default function InventoryScreen() {
             <ItemCard
               item={item}
               onDelete={() => handleDeleteItem(item)}
-              onAdjustSpec={(spec) => setAdjusting({ item, spec })}
+              onAdjustSpec={(spec) => {
+                // 點擊編輯按鈕進入詳情頁面
+                router.push({ pathname: "/item/[id]", params: { id: item.id } });
+              }}
+              onQuickAdjust={(spec, type) => {
+                setQuickAdjust({ item, spec, type });
+              }}
             />
           )}
         />
       )}
 
-      {/* 調整 Modal */}
-      <AdjustModal
-        visible={!!adjusting}
-        item={adjusting?.item ?? null}
-        spec={adjusting?.spec ?? null}
-        onClose={() => setAdjusting(null)}
-        onAdjust={handleAdjustSpec}
+      {/* 快速調整 Modal */}
+      <QuickAdjustModal
+        visible={!!quickAdjust}
+        item={quickAdjust?.item ?? null}
+        spec={quickAdjust?.spec ?? null}
+        type={quickAdjust?.type ?? null}
+        onClose={() => setQuickAdjust(null)}
+        onConfirm={handleQuickAdjust}
       />
     </ScreenContainer>
   );
@@ -506,24 +542,23 @@ const styles = StyleSheet.create({
     marginVertical: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
+    borderRadius: 8,
+    borderWidth: 0.5,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
-    paddingVertical: 4,
   },
   categoryFilter: {
     paddingHorizontal: 16,
     paddingVertical: 8,
-    gap: 6,
+    gap: 8,
   },
   categoryTag: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
-    borderWidth: 1,
+    borderWidth: 0.5,
   },
   categoryTagText: {
     fontSize: 12,
@@ -531,13 +566,23 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 10,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  empty: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  emptyText: {
+    fontSize: 14,
   },
   itemContainer: {
-    borderRadius: 12,
+    borderRadius: 8,
     overflow: "hidden",
-    borderWidth: 1,
+    marginBottom: 8,
+    borderWidth: 0.5,
   },
   itemHeader: {
     flexDirection: "row",
@@ -547,10 +592,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   itemHeaderLeft: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
+    flex: 1,
   },
   itemIcon: {
     width: 40,
@@ -561,14 +606,14 @@ const styles = StyleSheet.create({
   },
   itemInfo: {
     flex: 1,
-    gap: 2,
   },
   itemName: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "600",
   },
   itemCategory: {
     fontSize: 12,
+    marginTop: 2,
   },
   itemHeaderRight: {
     flexDirection: "row",
@@ -578,34 +623,36 @@ const styles = StyleSheet.create({
   totalQty: {
     paddingHorizontal: 8,
     paddingVertical: 4,
+    borderRadius: 4,
   },
   totalQtyText: {
-    fontSize: 16,
-    fontWeight: "700",
+    fontSize: 14,
+    fontWeight: "600",
   },
   specsList: {
     borderTopWidth: 0.5,
+    paddingVertical: 8,
   },
   specItem: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderBottomWidth: 0.5,
   },
   specItemLeft: {
     flex: 1,
-    gap: 4,
   },
   specItemName: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
   },
   specItemMeta: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
+    marginTop: 4,
   },
   specItemQty: {
     fontSize: 12,
@@ -622,49 +669,42 @@ const styles = StyleSheet.create({
   statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 4,
   },
   statusText: {
     fontSize: 11,
     fontWeight: "600",
   },
-  adjustBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+  quickBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
     alignItems: "center",
     justifyContent: "center",
   },
-  deleteBtn: {
+  contextMenu: {
+    borderTopWidth: 0.5,
+    borderBottomWidth: 0.5,
+  },
+  menuItem: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginHorizontal: 12,
-    marginBottom: 10,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  deleteBtnText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  empty: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
     gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 0.5,
   },
-  emptyText: {
+  menuItemText: {
     fontSize: 14,
+    fontWeight: "600",
   },
   modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",
   },
   modalContent: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     maxHeight: "80%",
   },
   modalHeader: {
@@ -672,7 +712,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     borderBottomWidth: 0.5,
   },
   modalTitle: {
@@ -681,27 +721,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   modalBody: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
     gap: 16,
-  },
-  typeSelector: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  typeBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: "center",
-    borderWidth: 1,
-  },
-  typeBtnText: {
-    fontSize: 13,
-    fontWeight: "600",
   },
   infoBox: {
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 8,
   },
   infoLabel: {
@@ -709,37 +735,37 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   infoValue: {
-    fontSize: 18,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "600",
   },
   inputGroup: {
     gap: 6,
   },
   inputLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
   },
   input: {
-    borderWidth: 1,
+    borderWidth: 0.5,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
   },
   textarea: {
-    minHeight: 60,
+    minHeight: 80,
     textAlignVertical: "top",
   },
   buttonGroup: {
     flexDirection: "row",
-    gap: 10,
+    gap: 12,
   },
   cancelBtn: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: "center",
-    borderWidth: 1,
+    borderWidth: 0.5,
   },
   cancelBtnText: {
     fontSize: 14,
