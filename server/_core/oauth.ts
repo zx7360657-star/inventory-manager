@@ -128,6 +128,53 @@ export function registerOAuthRoutes(app: Express) {
     }
   });
 
+  // 簡單帳號密碼登入
+  app.post("/api/auth/login", async (req: Request, res: Response) => {
+    try {
+      const { username, password } = req.body;
+
+      // 硬編碼的帳號密碼驗證
+      const VALID_USERNAME = "柏氏實業有限公司";
+      const VALID_PASSWORD = "066988982";
+
+      if (username !== VALID_USERNAME || password !== VALID_PASSWORD) {
+        res.status(401).json({ error: "帳號或密碼錯誤" });
+        return;
+      }
+
+      // 使用帳號作為 openId
+      const openId = `simple_${VALID_USERNAME}`;
+      const lastSignedIn = new Date();
+
+      // 建立或更新使用者
+      await upsertUser({
+        openId,
+        name: VALID_USERNAME,
+        email: null,
+        loginMethod: "simple",
+        lastSignedIn,
+      });
+
+      const user = await getUserByOpenId(openId);
+      const sessionToken = await sdk.createSessionToken(openId, {
+        name: VALID_USERNAME,
+        expiresInMs: ONE_YEAR_MS,
+      });
+
+      const cookieOptions = getSessionCookieOptions(req);
+      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+
+      res.json({
+        success: true,
+        user: buildUserResponse(user || { openId, name: VALID_USERNAME, email: null }),
+        sessionToken,
+      });
+    } catch (error) {
+      console.error("[Auth] Login failed:", error);
+      res.status(500).json({ error: "登入失敗" });
+    }
+  });
+
   app.post("/api/auth/logout", (req: Request, res: Response) => {
     const cookieOptions = getSessionCookieOptions(req);
     res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });

@@ -80,6 +80,44 @@ export function useAuth(options?: UseAuthOptions) {
     }
   }, []);
 
+  const login = useCallback(async (username: string, password: string) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await Api.login(username, password);
+      if (!response || !response.user) {
+        throw new Error("Login failed");
+      }
+
+      const userInfo: Auth.User = {
+        id: response.user.id,
+        openId: response.user.openId,
+        name: response.user.name,
+        email: response.user.email,
+        loginMethod: response.user.loginMethod,
+        lastSignedIn: new Date(response.user.lastSignedIn),
+      };
+
+      setUser(userInfo);
+      await Auth.setUserInfo(userInfo);
+
+      // 如果是 Native 平台，保存 session token
+      if (Platform.OS !== "web" && response.sessionToken) {
+        await Auth.setSessionToken(response.sessionToken);
+      }
+
+      return true;
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error("Login failed");
+      console.error("[Auth] Login error:", error);
+      setError(error);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await Api.logout();
@@ -138,6 +176,7 @@ export function useAuth(options?: UseAuthOptions) {
     error,
     isAuthenticated,
     refresh: fetchUser,
+    login,
     logout,
   };
 }

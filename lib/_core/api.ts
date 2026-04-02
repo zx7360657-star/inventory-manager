@@ -116,6 +116,35 @@ export async function exchangeOAuthCode(
   };
 }
 
+// 簡單帳號密碼登入
+export async function login(
+  username: string,
+  password: string,
+): Promise<{ sessionToken: string; user: any } | null> {
+  try {
+    const result = await apiCall<{
+      success: boolean;
+      sessionToken: string;
+      user: any;
+    }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+
+    if (!result.success || !result.sessionToken) {
+      return null;
+    }
+
+    return {
+      sessionToken: result.sessionToken,
+      user: result.user,
+    };
+  } catch (error) {
+    console.error("[API] Login failed:", error);
+    return null;
+  }
+}
+
 // Logout
 export async function logout(): Promise<void> {
   await apiCall<void>("/api/auth/logout", {
