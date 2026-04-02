@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   View,
   Text,
@@ -17,7 +17,8 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
-import { DEFAULT_CATEGORIES, DEFAULT_UNITS } from "@/lib/types";
+import { DEFAULT_UNITS } from "@/lib/types";
+import { loadCategories, addCategory } from "@/lib/category-storage";
 
 export default function ItemFormScreen() {
   const { editId } = useLocalSearchParams<{ editId?: string }>();
@@ -29,8 +30,7 @@ export default function ItemFormScreen() {
   const isEdit = !!existingItem;
 
   const [name, setName] = useState(existingItem?.name ?? "");
-  const [category, setCategory] = useState(existingItem?.category ?? DEFAULT_CATEGORIES[0]);
-  const [customCategory, setCustomCategory] = useState("");
+  const [category, setCategory] = useState(existingItem?.category ?? "");
   const [quantity, setQuantity] = useState(existingItem?.quantity.toString() ?? "0");
   const [unit, setUnit] = useState(existingItem?.unit ?? DEFAULT_UNITS[0]);
   const [customUnit, setCustomUnit] = useState("");
@@ -38,8 +38,13 @@ export default function ItemFormScreen() {
   const [notes, setNotes] = useState(existingItem?.notes ?? "");
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showUnitPicker, setShowUnitPicker] = useState(false);
+  const [savedCategories, setSavedCategories] = useState<string[]>([]);
 
-  const finalCategory = category === "__custom__" ? customCategory : category;
+  // 載入已保存的分類
+  useEffect(() => {
+    loadCategories().then(setSavedCategories);
+  }, []);
+
   const finalUnit = unit === "__custom__" ? customUnit : unit;
 
   const handleSave = useCallback(async () => {
@@ -47,8 +52,8 @@ export default function ItemFormScreen() {
       Alert.alert("錯誤", "請輸入商品名稱");
       return;
     }
-    if (!finalCategory.trim()) {
-      Alert.alert("錯誤", "請選擇或輸入分類");
+    if (!category.trim()) {
+      Alert.alert("錯誤", "請輸入分類");
       return;
     }
     if (!finalUnit.trim()) {
@@ -62,9 +67,12 @@ export default function ItemFormScreen() {
       return;
     }
 
+    // 保存分類
+    await addCategory(category.trim());
+
     const data = {
       name: name.trim(),
-      category: finalCategory.trim(),
+      category: category.trim(),
       quantity: qty,
       unit: finalUnit.trim(),
       lowStockThreshold: isNaN(thr) || thr < 0 ? 0 : thr,
@@ -81,7 +89,7 @@ export default function ItemFormScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     router.back();
-  }, [name, finalCategory, finalUnit, quantity, threshold, notes, isEdit, existingItem, addItem, updateItem, router]);
+  }, [name, category, finalUnit, quantity, threshold, notes, isEdit, existingItem, addItem, updateItem, router]);
 
   return (
     <ScreenContainer containerClassName="bg-background">
@@ -117,15 +125,15 @@ export default function ItemFormScreen() {
             />
           </View>
 
-          {/* 分類 */}
+          {/* 分類 - 純自訂 */}
           <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.sectionLabel, { color: colors.muted }]}>分類 *</Text>
             <Pressable
               style={styles.pickerRow}
               onPress={() => setShowCategoryPicker(!showCategoryPicker)}
             >
-              <Text style={[styles.pickerValue, { color: colors.foreground }]}>
-                {category === "__custom__" ? (customCategory || "自訂分類") : category}
+              <Text style={[styles.pickerValue, { color: category ? colors.foreground : colors.muted }]}>
+                {category || "選擇或輸入分類"}
               </Text>
               <IconSymbol
                 name={showCategoryPicker ? "xmark" : "chevron.right"}
@@ -135,45 +143,55 @@ export default function ItemFormScreen() {
             </Pressable>
             {showCategoryPicker && (
               <View style={styles.pickerOptions}>
-                {[...DEFAULT_CATEGORIES, "__custom__"].map((cat) => (
-                  <Pressable
-                    key={cat}
-                    style={[
-                      styles.pickerOption,
-                      category === cat && { backgroundColor: colors.primary + "18" },
-                    ]}
-                    onPress={() => {
-                      setCategory(cat);
-                      if (cat !== "__custom__") setShowCategoryPicker(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerOptionText,
-                        { color: category === cat ? colors.primary : colors.foreground },
-                      ]}
-                    >
-                      {cat === "__custom__" ? "自訂..." : cat}
+                {/* 顯示已保存的分類 */}
+                {savedCategories.length > 0 && (
+                  <>
+                    <Text style={[styles.pickerSectionTitle, { color: colors.muted }]}>
+                      已使用的分類
                     </Text>
-                    {category === cat && (
-                      <IconSymbol name="checkmark" size={16} color={colors.primary} />
-                    )}
-                  </Pressable>
-                ))}
-                {category === "__custom__" && (
-                  <TextInput
-                    style={[
-                      styles.customInput,
-                      { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-                    ]}
-                    value={customCategory}
-                    onChangeText={setCustomCategory}
-                    placeholder="輸入自訂分類"
-                    placeholderTextColor={colors.muted}
-                    returnKeyType="done"
-                    autoFocus
-                  />
+                    {savedCategories.map((cat) => (
+                      <Pressable
+                        key={cat}
+                        style={[
+                          styles.pickerOption,
+                          category === cat && { backgroundColor: colors.primary + "18" },
+                        ]}
+                        onPress={() => {
+                          setCategory(cat);
+                          setShowCategoryPicker(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            { color: category === cat ? colors.primary : colors.foreground },
+                          ]}
+                        >
+                          {cat}
+                        </Text>
+                        {category === cat && (
+                          <IconSymbol name="checkmark" size={16} color={colors.primary} />
+                        )}
+                      </Pressable>
+                    ))}
+                  </>
                 )}
+                {/* 自訂輸入 */}
+                <Text style={[styles.pickerSectionTitle, { color: colors.muted, marginTop: savedCategories.length > 0 ? 8 : 0 }]}>
+                  新增分類
+                </Text>
+                <TextInput
+                  style={[
+                    styles.customInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                  value={category}
+                  onChangeText={setCategory}
+                  placeholder="輸入新分類"
+                  placeholderTextColor={colors.muted}
+                  returnKeyType="done"
+                  autoFocus={savedCategories.length === 0}
+                />
               </View>
             )}
           </View>
@@ -203,7 +221,7 @@ export default function ItemFormScreen() {
             </View>
             {showUnitPicker && (
               <View style={styles.unitOptions}>
-                {[...DEFAULT_UNITS, "__custom__"].map((u) => (
+                {DEFAULT_UNITS.map((u) => (
                   <Pressable
                     key={u}
                     style={[
@@ -213,7 +231,7 @@ export default function ItemFormScreen() {
                     ]}
                     onPress={() => {
                       setUnit(u);
-                      if (u !== "__custom__") setShowUnitPicker(false);
+                      setShowUnitPicker(false);
                     }}
                   >
                     <Text
@@ -222,10 +240,28 @@ export default function ItemFormScreen() {
                         { color: unit === u ? "#fff" : colors.foreground },
                       ]}
                     >
-                      {u === "__custom__" ? "自訂" : u}
+                      {u}
                     </Text>
                   </Pressable>
                 ))}
+                {/* 自訂單位 */}
+                <Pressable
+                  style={[
+                    styles.unitOption,
+                    { borderColor: colors.border },
+                    unit === "__custom__" && { backgroundColor: colors.primary, borderColor: colors.primary },
+                  ]}
+                  onPress={() => setUnit("__custom__")}
+                >
+                  <Text
+                    style={[
+                      styles.unitOptionText,
+                      { color: unit === "__custom__" ? "#fff" : colors.foreground },
+                    ]}
+                  >
+                    自訂
+                  </Text>
+                </Pressable>
                 {unit === "__custom__" && (
                   <TextInput
                     style={[
@@ -363,6 +399,14 @@ const styles = StyleSheet.create({
   pickerOptions: {
     gap: 2,
     marginTop: 4,
+  },
+  pickerSectionTitle: {
+    fontSize: 11,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   pickerOption: {
     flexDirection: "row",

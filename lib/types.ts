@@ -37,16 +37,8 @@ export function getStockStatus(item: InventoryItem): StockStatus {
   return "ok";
 }
 
-// 預設分類列表
-export const DEFAULT_CATEGORIES = [
-  "食品飲料",
-  "清潔用品",
-  "辦公用品",
-  "電子產品",
-  "服飾配件",
-  "醫療保健",
-  "其他",
-];
+// 分類存儲 Key
+export const CATEGORIES_STORAGE_KEY = "@inventory_categories";
 
-// 預設單位列表
+// 預設單位列表（保留單位的預設值）
 export const DEFAULT_UNITS = ["個", "箱", "瓶", "包", "公斤", "公升", "件", "組"];

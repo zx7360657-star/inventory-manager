@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -18,7 +18,8 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
-import { InventoryItem, getStockStatus, DEFAULT_CATEGORIES } from "@/lib/types";
+import { InventoryItem, getStockStatus } from "@/lib/types";
+import { loadCategories, addCategory } from "@/lib/category-storage";
 
 // ==================== 庫存狀態標籤 ====================
 function StockBadge({ item }: { item: InventoryItem }) {
@@ -220,12 +221,19 @@ export default function InventoryScreen() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [deductItem, setDeductItem] = useState<InventoryItem | null>(null);
   const [deductVisible, setDeductVisible] = useState(false);
+  const [savedCategories, setSavedCategories] = useState<string[]>([]);
 
-  // 取得所有分類（含商品中的自訂分類）
+  // 載入已保存的分類
+  useEffect(() => {
+    loadCategories().then(setSavedCategories);
+  }, []);
+
+  // 合併已保存的分類與商品中使用的分類
   const categories = useMemo(() => {
-    const cats = new Set(state.items.map((i) => i.category));
-    return Array.from(cats).sort();
-  }, [state.items]);
+    const fromItems = new Set(state.items.map((i) => i.category));
+    const merged = new Set([...savedCategories, ...fromItems]);
+    return Array.from(merged).sort();
+  }, [state.items, savedCategories]);
 
   // 過濾商品
   const filteredItems = useMemo(() => {
