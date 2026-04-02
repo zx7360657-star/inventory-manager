@@ -1,250 +1,275 @@
 import React, { useMemo } from "react";
-import {
-  View,
-  Text,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-} from "react-native";
+import { View, Text, ScrollView, Pressable, StyleSheet, TouchableOpacity, FlatList } from "react-native";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
-import { InventoryItem, getStockStatus } from "@/lib/types";
+import {
+  getItemTotalQuantity,
+  getItemLowStockSpecs,
+  getSpecStockStatus,
+  InventoryItem,
+} from "@/lib/types";
 
 // ==================== 統計卡片 ====================
 function StatCard({
+  icon,
   label,
   value,
   color,
-  icon,
+  onPress,
 }: {
+  icon: any;
   label: string;
-  value: number | string;
+  value: string | number;
   color: string;
-  icon: string;
+  onPress?: () => void;
 }) {
   const colors = useColors();
   return (
-    <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={[styles.statIconBox, { backgroundColor: color + "18" }]}>
-        <IconSymbol name={icon as any} size={22} color={color} />
+    <Pressable
+      style={({ pressed }) => [
+        styles.statCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          opacity: pressed ? 0.85 : 1,
+        },
+      ]}
+      onPress={onPress}
+    >
+      <View style={[styles.statIcon, { backgroundColor: color + "18" }]}>
+        <IconSymbol name={icon} size={24} color={color} />
       </View>
-      <Text style={[styles.statValue, { color: colors.foreground }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
-    </View>
+      <View style={styles.statContent}>
+        <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
+        <Text style={[styles.statValue, { color: colors.foreground }]}>{value}</Text>
+      </View>
+    </Pressable>
   );
 }
 
 // ==================== 低庫存警報卡片 ====================
-function LowStockCard({ item }: { item: InventoryItem }) {
+function LowStockCard({ item, spec }: { item: InventoryItem; spec: any }) {
   const colors = useColors();
   const router = useRouter();
-  const status = getStockStatus(item);
-  const isOut = status === "out";
-  const alertColor = isOut ? colors.error : colors.warning;
+  const status = getSpecStockStatus(spec);
+  const statusColor = status === "out" ? colors.error : colors.warning;
 
   return (
     <Pressable
       style={({ pressed }) => [
-        styles.alertCard,
+        styles.lowStockCard,
         {
           backgroundColor: colors.surface,
-          borderColor: alertColor,
+          borderColor: colors.border,
+          borderLeftColor: statusColor,
           opacity: pressed ? 0.85 : 1,
         },
       ]}
       onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
     >
-      <View style={[styles.alertIconBox, { backgroundColor: alertColor + "18" }]}>
-        <IconSymbol name="exclamationmark.triangle.fill" size={18} color={alertColor} />
-      </View>
-      <View style={styles.alertContent}>
-        <Text style={[styles.alertName, { color: colors.foreground }]} numberOfLines={1}>
-          {item.name}
+      <View style={styles.lowStockContent}>
+        <Text style={[styles.lowStockName, { color: colors.foreground }]}>
+          {item.name} - {spec.name}
         </Text>
-        <Text style={[styles.alertInfo, { color: colors.muted }]}>
-          {item.category} · 剩餘 {item.quantity} {item.unit}
-          {item.lowStockThreshold > 0 ? ` / 門檻 ${item.lowStockThreshold}` : ""}
+        <Text style={[styles.lowStockQuantity, { color: statusColor }]}>
+          {spec.quantity} {spec.unit}
+          {spec.lowStockThreshold > 0 && ` / 門檻 ${spec.lowStockThreshold}`}
         </Text>
       </View>
-      <View style={[styles.alertBadge, { backgroundColor: alertColor + "18" }]}>
-        <Text style={[styles.alertBadgeText, { color: alertColor }]}>
-          {isOut ? "缺貨" : "低庫存"}
+      <View style={[styles.lowStockBadge, { backgroundColor: statusColor + "18" }]}>
+        <Text style={[styles.lowStockBadgeText, { color: statusColor }]}>
+          {status === "out" ? "缺貨" : "低庫存"}
         </Text>
       </View>
     </Pressable>
   );
 }
 
-// ==================== 最近操作 ====================
-function RecentActivity() {
+// ==================== 主畫面 ====================
+export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
   const { state } = useInventory();
-  const recent = state.history.slice(0, 5);
 
-  if (recent.length === 0) return null;
+  // 統計數據
+  const stats = useMemo(() => {
+    const totalItems = state.items.length;
+    const totalQuantity = state.items.reduce((sum, item) => sum + getItemTotalQuantity(item), 0);
+    const lowStockItems = state.items.filter((item) => getItemLowStockSpecs(item).length > 0);
+    const outOfStockItems = state.items.filter((item) =>
+      item.specs.some((spec) => spec.quantity <= 0)
+    );
+    const todayOps = state.history.filter(
+      (r) => new Date(r.createdAt).toDateString() === new Date().toDateString()
+    ).length;
 
-  return (
-    <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>最近操作</Text>
-        <TouchableOpacity onPress={() => router.push("/(tabs)/history")}>
-          <Text style={[styles.seeAll, { color: colors.primary }]}>查看全部</Text>
-        </TouchableOpacity>
-      </View>
-      {recent.map((r, idx) => {
-        const isIn = r.quantityChange > 0;
-        const isOut = r.quantityChange < 0;
-        const iconColor = isIn ? colors.success : isOut ? colors.error : colors.warning;
-        const date = new Date(r.createdAt);
-        const timeStr = `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}`;
+    return {
+      totalItems,
+      totalQuantity,
+      lowStockCount: lowStockItems.length,
+      outOfStockCount: outOfStockItems.length,
+      todayOps,
+    };
+  }, [state.items, state.history]);
 
-        return (
-          <Pressable
-            key={r.id}
-            style={[
-              styles.recentItem,
-              idx < recent.length - 1 && { borderBottomWidth: 0.5, borderBottomColor: colors.border },
-            ]}
-            onPress={() => router.push({ pathname: "/item/[id]", params: { id: r.itemId } })}
-          >
-            <View style={[styles.recentDot, { backgroundColor: iconColor }]} />
-            <View style={styles.recentContent}>
-              <Text style={[styles.recentName, { color: colors.foreground }]} numberOfLines={1}>
-                {r.itemName}
-              </Text>
-              <Text style={[styles.recentTime, { color: colors.muted }]}>{timeStr}</Text>
-            </View>
-            <Text style={[styles.recentChange, { color: iconColor }]}>
-              {isIn ? "+" : ""}{r.quantityChange}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
+  // 低庫存警報列表
+  const lowStockAlerts = useMemo(() => {
+    const alerts: Array<{ item: InventoryItem; spec: any }> = [];
+    for (const item of state.items) {
+      const lowSpecs = getItemLowStockSpecs(item);
+      for (const spec of lowSpecs) {
+        alerts.push({ item, spec });
+      }
+    }
+    // 按庫存量排序（最低的優先）
+    return alerts.sort((a, b) => a.spec.quantity - b.spec.quantity).slice(0, 5);
+  }, [state.items]);
 
-// ==================== 主畫面 ====================
-export default function DashboardScreen() {
-  const colors = useColors();
-  const router = useRouter();
-  const { state, getLowStockItems, getTodayOperationCount } = useInventory();
-
-  const lowStockItems = getLowStockItems();
-  const outOfStockCount = useMemo(
-    () => state.items.filter((i) => i.quantity <= 0).length,
-    [state.items]
-  );
-  const todayCount = getTodayOperationCount();
-
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    if (h < 12) return "早安";
-    if (h < 18) return "午安";
-    return "晚安";
-  }, []);
+  // 最近操作紀錄
+  const recentOps = useMemo(() => {
+    return state.history.slice(0, 5);
+  }, [state.history]);
 
   return (
     <ScreenContainer containerClassName="bg-background">
+      {/* 頂部導航 */}
+      <View style={[styles.navbar, { borderBottomColor: colors.border }]}>
+        <Text style={[styles.navTitle, { color: colors.foreground }]}>庫存管家</Text>
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={() => router.push("/item/form")}
+        >
+          <IconSymbol name="plus" size={20} color="#fff" />
+        </TouchableOpacity>
+      </View>
+
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* 頂部標題 */}
-        <View style={styles.topHeader}>
-          <View>
-            <Text style={[styles.greeting, { color: colors.muted }]}>{greeting}，</Text>
-            <Text style={[styles.appTitle, { color: colors.foreground }]}>庫存管家</Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.addFab, { backgroundColor: colors.primary }]}
-            onPress={() => router.push("/item/form")}
-          >
-            <IconSymbol name="plus" size={22} color="#fff" />
-          </TouchableOpacity>
-        </View>
-
         {/* 統計卡片 */}
-        <View style={styles.statsRow}>
+        <View style={styles.statsGrid}>
           <StatCard
-            label="總商品數"
-            value={state.items.length}
-            color={colors.primary}
             icon="cube.box.fill"
-          />
-          <StatCard
-            label="低庫存"
-            value={lowStockItems.length}
-            color={lowStockItems.length > 0 ? colors.warning : colors.success}
-            icon="exclamationmark.triangle.fill"
-          />
-          <StatCard
-            label="今日異動"
-            value={todayCount}
+            label="總商品數"
+            value={stats.totalItems}
             color={colors.primary}
-            icon="clock.arrow.circlepath"
+            onPress={() => router.push("/(tabs)/inventory")}
+          />
+          <StatCard
+            icon="exclamationmark.triangle.fill"
+            label="低庫存"
+            value={stats.lowStockCount}
+            color={colors.warning}
+            onPress={() => router.push("/(tabs)/inventory")}
+          />
+          <StatCard
+            icon="xmark.circle.fill"
+            label="缺貨"
+            value={stats.outOfStockCount}
+            color={colors.error}
+            onPress={() => router.push("/(tabs)/inventory")}
+          />
+          <StatCard
+            icon="arrow.left.arrow.right.circle.fill"
+            label="今日異動"
+            value={stats.todayOps}
+            color={colors.success}
+            onPress={() => router.push("/(tabs)/history")}
           />
         </View>
 
-        {/* 缺貨提示 */}
-        {outOfStockCount > 0 && (
-          <View style={[styles.outOfStockBanner, { backgroundColor: colors.error + "15", borderColor: colors.error }]}>
-            <IconSymbol name="exclamationmark.triangle.fill" size={18} color={colors.error} />
-            <Text style={[styles.outOfStockText, { color: colors.error }]}>
-              有 {outOfStockCount} 件商品已缺貨，請盡快補貨！
-            </Text>
+        {/* 低庫存警報 */}
+        {lowStockAlerts.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleRow}>
+                <IconSymbol name="exclamationmark.triangle.fill" size={18} color={colors.warning} />
+                <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+                  低庫存警報
+                </Text>
+              </View>
+              <Pressable onPress={() => router.push("/(tabs)/inventory")}>
+                <Text style={[styles.sectionLink, { color: colors.primary }]}>查看全部</Text>
+              </Pressable>
+            </View>
+            <FlatList
+              data={lowStockAlerts}
+              keyExtractor={(item, idx) => `${item.item.id}_${item.spec.id}_${idx}`}
+              scrollEnabled={false}
+              renderItem={({ item }) => <LowStockCard item={item.item} spec={item.spec} />}
+            />
           </View>
         )}
 
-        {/* 低庫存警報 */}
-        {lowStockItems.length > 0 ? (
-          <View style={styles.alertSection}>
+        {/* 最近操作 */}
+        {recentOps.length > 0 && (
+          <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-                低庫存警報
-              </Text>
-              <View style={[styles.alertCount, { backgroundColor: colors.warning + "20" }]}>
-                <Text style={[styles.alertCountText, { color: colors.warning }]}>
-                  {lowStockItems.length}
+              <View style={styles.sectionTitleRow}>
+                <IconSymbol name="clock.fill" size={18} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+                  最近操作
                 </Text>
               </View>
+              <Pressable onPress={() => router.push("/(tabs)/history")}>
+                <Text style={[styles.sectionLink, { color: colors.primary }]}>查看全部</Text>
+              </Pressable>
             </View>
-            {lowStockItems.map((item) => (
-              <LowStockCard key={item.id} item={item} />
-            ))}
-          </View>
-        ) : state.items.length > 0 ? (
-          <View style={[styles.allGoodBanner, { backgroundColor: colors.success + "12", borderColor: colors.success }]}>
-            <IconSymbol name="checkmark" size={18} color={colors.success} />
-            <Text style={[styles.allGoodText, { color: colors.success }]}>
-              所有商品庫存充足
-            </Text>
-          </View>
-        ) : null}
+            <View style={[styles.historyList, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {recentOps.map((record, idx) => {
+                const isIn = record.quantityChange > 0;
+                const isOut = record.quantityChange < 0;
+                const iconColor = isIn ? colors.success : isOut ? colors.error : colors.warning;
+                const iconName = isIn ? "arrow.up" : isOut ? "arrow.down" : "pencil";
+                const typeLabel =
+                  record.operationType === "in" ? "入庫" : record.operationType === "out" ? "出庫" : "調整";
+                const date = new Date(record.createdAt);
+                const dateStr = `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}`;
 
-        {/* 最近操作 */}
-        <RecentActivity />
+                return (
+                  <View
+                    key={record.id}
+                    style={[
+                      styles.historyItem,
+                      { borderBottomColor: colors.border, borderBottomWidth: idx < recentOps.length - 1 ? 0.5 : 0 },
+                    ]}
+                  >
+                    <View style={[styles.historyIcon, { backgroundColor: iconColor + "18" }]}>
+                      <IconSymbol name={iconName} size={14} color={iconColor} />
+                    </View>
+                    <View style={styles.historyContent}>
+                      <View style={styles.historyRow}>
+                        <Text style={[styles.historyType, { color: colors.foreground }]}>
+                          {record.itemName}
+                          {record.specName && ` · ${record.specName}`}
+                        </Text>
+                        <Text style={[styles.historyChange, { color: iconColor }]}>
+                          {isIn ? "+" : ""}{record.quantityChange}
+                        </Text>
+                      </View>
+                      <View style={styles.historyRow}>
+                        <Text style={[styles.historyMeta, { color: colors.muted }]}>
+                          {typeLabel}
+                        </Text>
+                        <Text style={[styles.historyTime, { color: colors.muted }]}>{dateStr}</Text>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
 
         {/* 空狀態 */}
-        {state.items.length === 0 && !state.isLoading && (
-          <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <IconSymbol name="cube.box.fill" size={48} color={colors.border} />
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              開始管理您的庫存
+        {state.items.length === 0 && (
+          <View style={styles.empty}>
+            <IconSymbol name="cube.box.fill" size={56} color={colors.border} />
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>尚無商品</Text>
+            <Text style={[styles.emptyText, { color: colors.muted }]}>
+              點擊下方按鈕新增您的第一個商品
             </Text>
-            <Text style={[styles.emptyDesc, { color: colors.muted }]}>
-              新增商品後，即可在此查看庫存概覽與低庫存警報
-            </Text>
-            <TouchableOpacity
-              style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
-              onPress={() => router.push("/item/form")}
-            >
-              <IconSymbol name="plus" size={18} color="#fff" />
-              <Text style={styles.emptyBtnText}>新增第一個商品</Text>
-            </TouchableOpacity>
           </View>
         )}
       </ScrollView>
@@ -253,207 +278,170 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    padding: 20,
-    gap: 16,
-    paddingBottom: 32,
-  },
-  topHeader: {
+  navbar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
   },
-  greeting: {
-    fontSize: 14,
+  navTitle: {
+    fontSize: 22,
+    fontWeight: "700",
   },
-  appTitle: {
-    fontSize: 26,
-    fontWeight: "800",
-    letterSpacing: -0.5,
-  },
-  addFab: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  addBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  statsRow: {
+  scrollContent: {
+    padding: 16,
+    gap: 20,
+    paddingBottom: 32,
+  },
+  statsGrid: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
   },
   statCard: {
-    flex: 1,
+    width: "48%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     borderRadius: 14,
     borderWidth: 1,
-    padding: 14,
-    gap: 6,
-    alignItems: "center",
+    padding: 12,
   },
-  statIconBox: {
-    width: 40,
-    height: 40,
+  statIcon: {
+    width: 44,
+    height: 44,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  statValue: {
-    fontSize: 24,
-    fontWeight: "700",
+  statContent: {
+    flex: 1,
+    gap: 2,
   },
   statLabel: {
     fontSize: 11,
-    textAlign: "center",
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
   },
-  outOfStockBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
+  statValue: {
+    fontSize: 20,
+    fontWeight: "700",
   },
-  outOfStockText: {
-    fontSize: 13,
-    fontWeight: "500",
-    flex: 1,
-  },
-  alertSection: {
-    gap: 8,
+  section: {
+    gap: 10,
   },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 4,
   },
   sectionTitle: {
     fontSize: 17,
     fontWeight: "700",
   },
-  seeAll: {
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  alertCount: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  alertCountText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  alertCard: {
+  sectionTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    padding: 14,
+    gap: 6,
   },
-  alertIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  alertContent: {
-    flex: 1,
-    gap: 2,
-  },
-  alertName: {
-    fontSize: 15,
+  sectionLink: {
+    fontSize: 13,
     fontWeight: "600",
   },
-  alertInfo: {
-    fontSize: 12,
+  lowStockCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    padding: 12,
+    marginBottom: 6,
   },
-  alertBadge: {
+  lowStockContent: {
+    flex: 1,
+    gap: 4,
+  },
+  lowStockName: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  lowStockQuantity: {
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  lowStockBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
-  alertBadgeText: {
+  lowStockBadgeText: {
     fontSize: 11,
     fontWeight: "600",
   },
-  allGoodBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 14,
+  historyList: {
     borderRadius: 12,
     borderWidth: 1,
   },
-  allGoodText: {
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  section: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 0,
-  },
-  recentItem: {
+  historyItem: {
     flexDirection: "row",
-    alignItems: "center",
     gap: 10,
-    paddingVertical: 10,
+    padding: 12,
   },
-  recentDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  historyIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  recentContent: {
+  historyContent: {
     flex: 1,
     gap: 2,
   },
-  recentName: {
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  historyType: {
+    fontSize: 13,
+    fontWeight: "600",
+    flex: 1,
+  },
+  historyChange: {
     fontSize: 14,
-    fontWeight: "500",
-  },
-  recentTime: {
-    fontSize: 11,
-  },
-  recentChange: {
-    fontSize: 15,
     fontWeight: "700",
   },
-  emptyCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 32,
+  historyMeta: {
+    fontSize: 11,
+  },
+  historyTime: {
+    fontSize: 11,
+  },
+  empty: {
     alignItems: "center",
+    justifyContent: "center",
     gap: 12,
-    marginTop: 16,
+    paddingVertical: 40,
   },
   emptyTitle: {
     fontSize: 18,
-    fontWeight: "700",
+    fontWeight: "600",
     marginTop: 8,
   },
-  emptyDesc: {
+  emptyText: {
     fontSize: 14,
     textAlign: "center",
-    lineHeight: 20,
-  },
-  emptyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-    marginTop: 8,
-  },
-  emptyBtnText: {
-    color: "#fff",
-    fontSize: 15,
-    fontWeight: "600",
   },
 });

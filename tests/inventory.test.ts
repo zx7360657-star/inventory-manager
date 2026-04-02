@@ -1,49 +1,91 @@
 import { describe, it, expect } from "vitest";
-import { getStockStatus, InventoryItem } from "../lib/types";
+import { getSpecStockStatus, getItemStockStatus, ItemSpec, InventoryItem } from "../lib/types";
 
-function makeItem(overrides: Partial<InventoryItem> = {}): InventoryItem {
+function makeSpec(overrides: Partial<ItemSpec> = {}): ItemSpec {
   return {
-    id: "test-1",
-    name: "測試商品",
-    category: "食品飲料",
+    id: "spec-1",
+    name: "7尺",
     quantity: 10,
     unit: "個",
     lowStockThreshold: 5,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
     ...overrides,
   };
 }
 
-describe("getStockStatus", () => {
+function makeItem(specs: ItemSpec[] = []): InventoryItem {
+  return {
+    id: "item-1",
+    name: "鋼索",
+    category: "五金",
+    specs: specs.length > 0 ? specs : [makeSpec()],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+describe("getSpecStockStatus", () => {
   it("充足庫存應返回 ok", () => {
-    const item = makeItem({ quantity: 20, lowStockThreshold: 5 });
-    expect(getStockStatus(item)).toBe("ok");
+    const spec = makeSpec({ quantity: 20, lowStockThreshold: 5 });
+    expect(getSpecStockStatus(spec)).toBe("ok");
   });
 
   it("庫存等於門檻應返回 low", () => {
-    const item = makeItem({ quantity: 5, lowStockThreshold: 5 });
-    expect(getStockStatus(item)).toBe("low");
+    const spec = makeSpec({ quantity: 5, lowStockThreshold: 5 });
+    expect(getSpecStockStatus(spec)).toBe("low");
   });
 
   it("庫存低於門檻應返回 low", () => {
-    const item = makeItem({ quantity: 3, lowStockThreshold: 5 });
-    expect(getStockStatus(item)).toBe("low");
+    const spec = makeSpec({ quantity: 3, lowStockThreshold: 5 });
+    expect(getSpecStockStatus(spec)).toBe("low");
   });
 
   it("庫存為 0 應返回 out", () => {
-    const item = makeItem({ quantity: 0, lowStockThreshold: 5 });
-    expect(getStockStatus(item)).toBe("out");
+    const spec = makeSpec({ quantity: 0, lowStockThreshold: 5 });
+    expect(getSpecStockStatus(spec)).toBe("out");
   });
 
   it("門檻為 0 時，有庫存應返回 ok", () => {
-    const item = makeItem({ quantity: 1, lowStockThreshold: 0 });
-    expect(getStockStatus(item)).toBe("ok");
+    const spec = makeSpec({ quantity: 1, lowStockThreshold: 0 });
+    expect(getSpecStockStatus(spec)).toBe("ok");
   });
 
   it("門檻為 0 且庫存為 0 應返回 out", () => {
-    const item = makeItem({ quantity: 0, lowStockThreshold: 0 });
-    expect(getStockStatus(item)).toBe("out");
+    const spec = makeSpec({ quantity: 0, lowStockThreshold: 0 });
+    expect(getSpecStockStatus(spec)).toBe("out");
+  });
+});
+
+describe("getItemStockStatus", () => {
+  it("所有規格充足應返回 ok", () => {
+    const specs = [
+      makeSpec({ id: "s1", name: "7尺", quantity: 20 }),
+      makeSpec({ id: "s2", name: "8尺", quantity: 15 }),
+    ];
+    const item = makeItem(specs);
+    expect(getItemStockStatus(item)).toBe("ok");
+  });
+
+  it("有規格低庫存應返回 low", () => {
+    const specs = [
+      makeSpec({ id: "s1", name: "7尺", quantity: 20 }),
+      makeSpec({ id: "s2", name: "8尺", quantity: 3, lowStockThreshold: 5 }),
+    ];
+    const item = makeItem(specs);
+    expect(getItemStockStatus(item)).toBe("low");
+  });
+
+  it("有規格缺貨應返回 out", () => {
+    const specs = [
+      makeSpec({ id: "s1", name: "7尺", quantity: 20 }),
+      makeSpec({ id: "s2", name: "8尺", quantity: 0 }),
+    ];
+    const item = makeItem(specs);
+    expect(getItemStockStatus(item)).toBe("out");
+  });
+
+  it("無規格應返回 ok", () => {
+    const item = makeItem([]);
+    expect(getItemStockStatus(item)).toBe("ok");
   });
 });
 

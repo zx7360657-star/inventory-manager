@@ -6,7 +6,7 @@ import React, {
   useCallback,
   ReactNode,
 } from "react";
-import { InventoryItem, HistoryRecord, OperationType } from "./types";
+import { InventoryItem, HistoryRecord, OperationType, ItemSpec } from "./types";
 import {
   loadItems,
   saveItems,
@@ -64,8 +64,9 @@ interface InventoryContextValue {
   addItem: (data: Omit<InventoryItem, "id" | "createdAt" | "updatedAt">) => Promise<void>;
   updateItem: (item: InventoryItem) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
-  adjustQuantity: (
+  adjustSpecQuantity: (
     itemId: string,
+    specId: string,
     delta: number,
     operationType: OperationType,
     notes?: string
@@ -129,9 +130,10 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     [state.items]
   );
 
-  const adjustQuantity = useCallback(
+  const adjustSpecQuantity = useCallback(
     async (
       itemId: string,
+      specId: string,
       delta: number,
       operationType: OperationType,
       notes?: string
@@ -139,12 +141,20 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
       const item = state.items.find((i) => i.id === itemId);
       if (!item) return;
 
-      const quantityBefore = item.quantity;
-      const quantityAfter = Math.max(0, quantityBefore + delta);
-      const updated = { ...item, quantity: quantityAfter, updatedAt: nowISO() };
+      const spec = item.specs.find((s) => s.id === specId);
+      if (!spec) return;
 
-      dispatch({ type: "UPDATE_ITEM", payload: updated });
-      const newItems = state.items.map((i) => (i.id === updated.id ? updated : i));
+      const quantityBefore = spec.quantity;
+      const quantityAfter = Math.max(0, quantityBefore + delta);
+      const updatedSpec = { ...spec, quantity: quantityAfter };
+      const updatedItem = {
+        ...item,
+        specs: item.specs.map((s) => (s.id === specId ? updatedSpec : s)),
+        updatedAt: nowISO(),
+      };
+
+      dispatch({ type: "UPDATE_ITEM", payload: updatedItem });
+      const newItems = state.items.map((i) => (i.id === updatedItem.id ? updatedItem : i));
       await saveItems(newItems);
 
       // 寫入操作紀錄
@@ -152,6 +162,8 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         id: generateId(),
         itemId,
         itemName: item.name,
+        specId,
+        specName: spec.name,
         operationType,
         quantityChange: quantityAfter - quantityBefore,
         quantityBefore,
@@ -166,8 +178,8 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   );
 
   const getLowStockItems = useCallback(() => {
-    return state.items.filter(
-      (i) => i.quantity <= i.lowStockThreshold && i.lowStockThreshold > 0
+    return state.items.filter((item) =>
+      item.specs.some((spec) => spec.quantity <= spec.lowStockThreshold && spec.lowStockThreshold > 0)
     );
   }, [state.items]);
 
@@ -185,7 +197,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         addItem,
         updateItem,
         deleteItem,
-        adjustQuantity,
+        adjustSpecQuantity,
         getLowStockItems,
         getTodayOperationCount,
       }}

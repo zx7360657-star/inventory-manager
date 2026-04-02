@@ -1,14 +1,14 @@
-import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import {
   View,
   Text,
   FlatList,
-  TextInput,
   Pressable,
-  Modal,
   StyleSheet,
+  TextInput,
   Alert,
   TouchableOpacity,
+  Modal,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -18,196 +18,206 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
-import { InventoryItem, getStockStatus } from "@/lib/types";
-import { loadCategories, addCategory } from "@/lib/category-storage";
+import { InventoryItem, ItemSpec, getSpecStockStatus, OperationType } from "@/lib/types";
+import { loadCategories } from "@/lib/category-storage";
 
-// ==================== 庫存狀態標籤 ====================
-function StockBadge({ item }: { item: InventoryItem }) {
-  const status = getStockStatus(item);
-  const colors = useColors();
-
-  const config = {
-    ok: { label: "充足", bg: colors.success + "22", text: colors.success },
-    low: { label: "低庫存", bg: colors.warning + "22", text: colors.warning },
-    out: { label: "缺貨", bg: colors.error + "22", text: colors.error },
-  }[status];
-
-  return (
-    <View style={[styles.badge, { backgroundColor: config.bg }]}>
-      <Text style={[styles.badgeText, { color: config.text }]}>{config.label}</Text>
-    </View>
-  );
-}
-
-// ==================== 商品卡片 ====================
-function ItemCard({
+// ==================== 規格卡片 ====================
+function SpecCard({
   item,
+  spec,
   onPress,
-  onLongPress,
+  onAdjust,
 }: {
   item: InventoryItem;
+  spec: ItemSpec;
   onPress: () => void;
-  onLongPress: () => void;
+  onAdjust: () => void;
 }) {
   const colors = useColors();
-  const status = getStockStatus(item);
-
-  const borderColor =
-    status === "out"
-      ? colors.error
-      : status === "low"
-      ? colors.warning
-      : colors.border;
+  const status = getSpecStockStatus(spec);
+  const statusColor =
+    status === "out" ? colors.error : status === "low" ? colors.warning : colors.success;
+  const statusLabel = status === "out" ? "缺貨" : status === "low" ? "低庫存" : "充足";
 
   return (
     <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
       style={({ pressed }) => [
-        styles.card,
+        styles.specCard,
         {
           backgroundColor: colors.surface,
-          borderColor,
+          borderColor: colors.border,
           opacity: pressed ? 0.85 : 1,
-          transform: [{ scale: pressed ? 0.98 : 1 }],
         },
       ]}
+      onPress={onPress}
     >
-      <View style={styles.cardHeader}>
-        <View style={styles.cardTitleRow}>
-          <Text style={[styles.cardName, { color: colors.foreground }]} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <StockBadge item={item} />
+      <View style={styles.specCardContent}>
+        <View style={styles.specCardHeader}>
+          <Text style={[styles.specName, { color: colors.foreground }]}>{spec.name}</Text>
+          <View style={[styles.statusBadge, { backgroundColor: statusColor + "18" }]}>
+            <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
+          </View>
         </View>
-        <Text style={[styles.cardCategory, { color: colors.muted }]}>{item.category}</Text>
-      </View>
-      <View style={styles.cardFooter}>
-        <View style={styles.quantityRow}>
-          <Text
-            style={[
-              styles.quantityText,
-              {
-                color:
-                  status === "out"
-                    ? colors.error
-                    : status === "low"
-                    ? colors.warning
-                    : colors.primary,
-              },
-            ]}
-          >
-            {item.quantity}
+        <View style={styles.specCardInfo}>
+          <Text style={[styles.specQuantity, { color: colors.foreground }]}>
+            {spec.quantity} {spec.unit}
           </Text>
-          <Text style={[styles.unitText, { color: colors.muted }]}> {item.unit}</Text>
+          {spec.lowStockThreshold > 0 && (
+            <Text style={[styles.specThreshold, { color: colors.muted }]}>
+              門檻 {spec.lowStockThreshold}
+            </Text>
+          )}
         </View>
-        {item.lowStockThreshold > 0 && (
-          <Text style={[styles.thresholdText, { color: colors.muted }]}>
-            門檻 {item.lowStockThreshold} {item.unit}
-          </Text>
-        )}
       </View>
+      <TouchableOpacity
+        style={[styles.adjustBtn, { backgroundColor: colors.primary + "18" }]}
+        onPress={onAdjust}
+      >
+        <IconSymbol name="pencil" size={18} color={colors.primary} />
+      </TouchableOpacity>
     </Pressable>
   );
 }
 
-// ==================== 快速扣庫存 Modal ====================
-function QuickDeductModal({
-  item,
+// ==================== 調整 Modal ====================
+function AdjustModal({
   visible,
+  spec,
   onClose,
+  onAdjust,
 }: {
-  item: InventoryItem | null;
   visible: boolean;
+  spec: ItemSpec | null;
   onClose: () => void;
+  onAdjust: (delta: number, notes: string, type: OperationType) => Promise<void>;
 }) {
   const colors = useColors();
-  const { adjustQuantity } = useInventory();
-  const [amount, setAmount] = useState("1");
+  const [delta, setDelta] = useState("1");
   const [notes, setNotes] = useState("");
+  const [type, setType] = useState<OperationType>("out");
+  const [loading, setLoading] = useState(false);
 
-  const handleDeduct = useCallback(async () => {
-    if (!item) return;
-    const n = parseInt(amount, 10);
-    if (isNaN(n) || n <= 0) {
-      Alert.alert("錯誤", "請輸入有效的扣除數量");
+  if (!spec) return null;
+
+  const handleAdjust = useCallback(async () => {
+    const d = parseInt(delta, 10);
+    if (isNaN(d) || d === 0) {
+      Alert.alert("錯誤", "請輸入有效的數量");
       return;
     }
-    if (n > item.quantity) {
-      Alert.alert("庫存不足", `目前庫存僅剩 ${item.quantity} ${item.unit}`);
+    if (type === "out" && spec.quantity < d) {
+      Alert.alert("錯誤", `庫存不足，目前庫存 ${spec.quantity} ${spec.unit}`);
       return;
     }
-    await adjustQuantity(item.id, -n, "out", notes || undefined);
-    if (Platform.OS !== "web") {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setLoading(true);
+    try {
+      await onAdjust(type === "out" ? -d : d, notes, type);
+      setDelta("1");
+      setNotes("");
+      onClose();
+      if (Platform.OS !== "web") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (err) {
+      Alert.alert("錯誤", "操作失敗");
+    } finally {
+      setLoading(false);
     }
-    setAmount("1");
-    setNotes("");
-    onClose();
-  }, [item, amount, notes, adjustQuantity, onClose]);
-
-  if (!item) return null;
+  }, [delta, notes, type, spec, onAdjust, onClose]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
-          <Pressable
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-            onPress={() => {}}
-          >
-            <View style={[styles.modalHandle, { backgroundColor: colors.border }]} />
+    <Modal visible={visible} transparent animationType="slide">
+      <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
+        <View style={[styles.modalContent, { backgroundColor: colors.background }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
             <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-              扣除庫存
+              調整庫存 - {spec.name}
             </Text>
-            <Text style={[styles.modalItemName, { color: colors.muted }]}>
-              {item.name} · 目前 {item.quantity} {item.unit}
-            </Text>
+            <Pressable onPress={onClose}>
+              <IconSymbol name="xmark" size={20} color={colors.muted} />
+            </Pressable>
+          </View>
 
-            <Text style={[styles.inputLabel, { color: colors.foreground }]}>扣除數量</Text>
-            <TextInput
-              style={[
-                styles.input,
-                { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-              ]}
-              value={amount}
-              onChangeText={setAmount}
-              keyboardType="numeric"
-              returnKeyType="done"
-              placeholder="輸入數量"
-              placeholderTextColor={colors.muted}
-            />
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
+            <View style={styles.modalBody}>
+              <Text style={[styles.modalLabel, { color: colors.muted }]}>目前庫存</Text>
+              <Text style={[styles.modalValue, { color: colors.foreground }]}>
+                {spec.quantity} {spec.unit}
+              </Text>
 
-            <Text style={[styles.inputLabel, { color: colors.foreground }]}>備註（選填）</Text>
-            <TextInput
-              style={[
-                styles.input,
-                { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-              ]}
-              value={notes}
-              onChangeText={setNotes}
-              returnKeyType="done"
-              placeholder="輸入備註"
-              placeholderTextColor={colors.muted}
-            />
+              <View style={styles.typeButtons}>
+                {(["in", "out", "adjust"] as OperationType[]).map((t) => (
+                  <Pressable
+                    key={t}
+                    style={[
+                      styles.typeBtn,
+                      {
+                        backgroundColor: type === t ? colors.primary : colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                    onPress={() => setType(t)}
+                  >
+                    <Text
+                      style={[
+                        styles.typeBtnText,
+                        { color: type === t ? "#fff" : colors.foreground },
+                      ]}
+                    >
+                      {t === "in" ? "入庫" : t === "out" ? "出庫" : "調整"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
 
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.cancelBtn, { borderColor: colors.border }]}
-                onPress={onClose}
-              >
-                <Text style={[styles.cancelBtnText, { color: colors.muted }]}>取消</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.confirmBtn, { backgroundColor: colors.primary }]}
-                onPress={handleDeduct}
-              >
-                <Text style={styles.confirmBtnText}>確認扣除</Text>
-              </TouchableOpacity>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  { color: colors.foreground, borderColor: colors.border },
+                ]}
+                value={delta}
+                onChangeText={setDelta}
+                keyboardType="numeric"
+                placeholder="輸入數量"
+                placeholderTextColor={colors.muted}
+                returnKeyType="done"
+              />
+
+              <TextInput
+                style={[
+                  styles.modalTextArea,
+                  { color: colors.foreground, borderColor: colors.border },
+                ]}
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="備註（選填）"
+                placeholderTextColor={colors.muted}
+                multiline
+                numberOfLines={2}
+                returnKeyType="done"
+              />
+
+              <View style={styles.modalButtons}>
+                <TouchableOpacity
+                  style={[styles.modalBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  onPress={onClose}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.foreground }]}>取消</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modalBtn, { backgroundColor: colors.primary }]}
+                  onPress={handleAdjust}
+                  disabled={loading}
+                >
+                  <Text style={[styles.modalBtnText, { color: "#fff" }]}>
+                    {loading ? "處理中..." : "確認"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Pressable>
+          </KeyboardAvoidingView>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -216,12 +226,11 @@ function QuickDeductModal({
 export default function InventoryScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { state, deleteItem } = useInventory();
+  const { state, deleteItem, adjustSpecQuantity } = useInventory();
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [deductItem, setDeductItem] = useState<InventoryItem | null>(null);
-  const [deductVisible, setDeductVisible] = useState(false);
   const [savedCategories, setSavedCategories] = useState<string[]>([]);
+  const [adjustSpec, setAdjustSpec] = useState<{ itemId: string; spec: ItemSpec } | null>(null);
 
   // 載入已保存的分類
   useEffect(() => {
@@ -237,144 +246,126 @@ export default function InventoryScreen() {
 
   // 過濾商品
   const filteredItems = useMemo(() => {
-    return state.items
-      .filter((item) => {
-        const matchSearch =
-          search === "" || item.name.toLowerCase().includes(search.toLowerCase());
-        const matchCat = selectedCategory === null || item.category === selectedCategory;
-        return matchSearch && matchCat;
-      })
-      .sort((a, b) => {
-        // 低庫存/缺貨排在前面
-        const sa = getStockStatus(a);
-        const sb = getStockStatus(b);
-        const order = { out: 0, low: 1, ok: 2 };
-        return order[sa] - order[sb];
-      });
+    return state.items.filter((item) => {
+      const matchSearch =
+        item.name.toLowerCase().includes(search.toLowerCase()) ||
+        item.specs.some((s) => s.name.toLowerCase().includes(search.toLowerCase()));
+      const matchCategory = !selectedCategory || item.category === selectedCategory;
+      return matchSearch && matchCategory;
+    });
   }, [state.items, search, selectedCategory]);
 
-  const handleLongPress = useCallback((item: InventoryItem) => {
-    if (Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
-    setDeductItem(item);
-    setDeductVisible(true);
-  }, []);
-
-  const handleDelete = useCallback(
-    (item: InventoryItem) => {
-      Alert.alert("刪除商品", `確定要刪除「${item.name}」嗎？`, [
-        { text: "取消", style: "cancel" },
-        {
-          text: "刪除",
-          style: "destructive",
-          onPress: () => deleteItem(item.id),
-        },
-      ]);
+  const handleAdjust = useCallback(
+    async (delta: number, notes: string, type: OperationType) => {
+      if (!adjustSpec) return;
+      await adjustSpecQuantity(adjustSpec.itemId, adjustSpec.spec.id, delta, type, notes);
+      setAdjustSpec(null);
     },
-    [deleteItem]
+    [adjustSpec, adjustSpecQuantity]
   );
 
-  const renderItem = useCallback(
-    ({ item }: { item: InventoryItem }) => (
-      <View style={styles.cardWrapper}>
-        <ItemCard
-          item={item}
-          onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
-          onLongPress={() => handleLongPress(item)}
-        />
-        <Pressable
-          style={[styles.deleteBtn, { backgroundColor: colors.error + "15" }]}
-          onPress={() => handleDelete(item)}
-        >
-          <IconSymbol name="trash" size={18} color={colors.error} />
-        </Pressable>
-      </View>
-    ),
-    [router, handleLongPress, handleDelete, colors]
-  );
+  type ListItem =
+    | { type: "header"; item: InventoryItem; key: string }
+    | { type: "spec"; itemId: string; spec: ItemSpec; key: string };
+
+  const flatData: ListItem[] = useMemo(() => {
+    const items: ListItem[] = [];
+    for (const item of filteredItems) {
+      items.push({ type: "header", item, key: `h_${item.id}` });
+      for (const spec of item.specs) {
+        items.push({ type: "spec", itemId: item.id, spec, key: `s_${item.id}_${spec.id}` });
+      }
+    }
+    return items;
+  }, [filteredItems]);
 
   return (
     <ScreenContainer containerClassName="bg-background">
       {/* 標題列 */}
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.foreground }]}>庫存管理</Text>
-        <Pressable
+        <TouchableOpacity
           style={[styles.addBtn, { backgroundColor: colors.primary }]}
           onPress={() => router.push("/item/form")}
         >
           <IconSymbol name="plus" size={20} color="#fff" />
-        </Pressable>
+        </TouchableOpacity>
       </View>
 
       {/* 搜尋欄 */}
-      <View style={[styles.searchBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <IconSymbol name="magnifyingglass" size={18} color={colors.muted} />
+      <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <IconSymbol name="magnifyingglass" size={16} color={colors.muted} />
         <TextInput
           style={[styles.searchInput, { color: colors.foreground }]}
           value={search}
           onChangeText={setSearch}
-          placeholder="搜尋商品名稱..."
+          placeholder="搜尋商品或規格..."
           placeholderTextColor={colors.muted}
-          returnKeyType="search"
+          returnKeyType="done"
         />
-        {search !== "" && (
+        {search && (
           <Pressable onPress={() => setSearch("")}>
-            <IconSymbol name="xmark" size={16} color={colors.muted} />
+            <IconSymbol name="xmark.circle.fill" size={16} color={colors.muted} />
           </Pressable>
         )}
       </View>
 
       {/* 分類篩選 */}
-      {categories.length > 0 && (
-        <FlatList
-          horizontal
-          data={[null, ...categories]}
-          keyExtractor={(item) => item ?? "__all__"}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryList}
-          renderItem={({ item: cat }) => {
-            const active = cat === selectedCategory;
-            return (
-              <Pressable
-                style={[
-                  styles.categoryChip,
-                  {
-                    backgroundColor: active ? colors.primary : colors.surface,
-                    borderColor: active ? colors.primary : colors.border,
-                  },
-                ]}
-                onPress={() => setSelectedCategory(cat)}
-              >
-                <Text
-                  style={[
-                    styles.categoryChipText,
-                    { color: active ? "#fff" : colors.muted },
-                  ]}
-                >
-                  {cat ?? "全部"}
-                </Text>
-              </Pressable>
-            );
-          }}
-        />
-      )}
+      <View style={styles.filterRow}>
+        <Pressable
+          style={[
+            styles.filterChip,
+            {
+              backgroundColor: !selectedCategory ? colors.primary : colors.surface,
+              borderColor: !selectedCategory ? colors.primary : colors.border,
+            },
+          ]}
+          onPress={() => setSelectedCategory(null)}
+        >
+          <Text
+            style={[
+              styles.filterText,
+              { color: !selectedCategory ? "#fff" : colors.muted },
+            ]}
+          >
+            全部
+          </Text>
+        </Pressable>
+        {categories.map((cat) => (
+          <Pressable
+            key={cat}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: selectedCategory === cat ? colors.primary : colors.surface,
+                borderColor: selectedCategory === cat ? colors.primary : colors.border,
+              },
+            ]}
+            onPress={() => setSelectedCategory(cat)}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                { color: selectedCategory === cat ? "#fff" : colors.muted },
+              ]}
+            >
+              {cat}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
 
       {/* 商品列表 */}
       {state.isLoading ? (
-        <View style={styles.emptyContainer}>
+        <View style={styles.empty}>
           <Text style={[styles.emptyText, { color: colors.muted }]}>載入中...</Text>
         </View>
-      ) : filteredItems.length === 0 ? (
-        <View style={styles.emptyContainer}>
+      ) : flatData.length === 0 ? (
+        <View style={styles.empty}>
           <IconSymbol name="cube.box.fill" size={56} color={colors.border} />
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-            {state.items.length === 0 ? "尚無商品" : "找不到符合的商品"}
-          </Text>
+          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>尚無商品</Text>
           <Text style={[styles.emptyText, { color: colors.muted }]}>
-            {state.items.length === 0
-              ? "點擊右上角「+」新增第一個商品"
-              : "請嘗試其他搜尋條件"}
+            {state.items.length === 0 ? "點擊下方按鈕新增商品" : "沒有符合條件的商品"}
           </Text>
           {state.items.length === 0 && (
             <TouchableOpacity
@@ -387,19 +378,67 @@ export default function InventoryScreen() {
         </View>
       ) : (
         <FlatList
-          data={filteredItems}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
+          data={flatData}
+          keyExtractor={(item) => item.key}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          renderItem={({ item: listItem }) => {
+            if (listItem.type === "header") {
+              const item = listItem.item;
+              return (
+                <View style={styles.itemHeader}>
+                  <Pressable
+                    style={{ flex: 1 }}
+                    onPress={() =>
+                      router.push({ pathname: "/item/[id]", params: { id: item.id } })
+                    }
+                  >
+                    <Text style={[styles.itemName, { color: colors.foreground }]}>
+                      {item.name}
+                    </Text>
+                    <Text style={[styles.itemCategory, { color: colors.muted }]}>
+                      {item.category} · {item.specs.length} 規格
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      Alert.alert("刪除商品", `確定要刪除「${item.name}」嗎？`, [
+                        { text: "取消", style: "cancel" },
+                        {
+                          text: "刪除",
+                          style: "destructive",
+                          onPress: () => deleteItem(item.id),
+                        },
+                      ]);
+                    }}
+                  >
+                    <IconSymbol name="trash" size={18} color={colors.error} />
+                  </Pressable>
+                </View>
+              );
+            }
+
+            const { itemId, spec } = listItem;
+            return (
+              <SpecCard
+                item={state.items.find((i) => i.id === itemId)!}
+                spec={spec}
+                onPress={() =>
+                  router.push({ pathname: "/item/[id]", params: { id: itemId } })
+                }
+                onAdjust={() => setAdjustSpec({ itemId, spec })}
+              />
+            );
+          }}
         />
       )}
 
-      {/* 快速扣庫存 Modal */}
-      <QuickDeductModal
-        item={deductItem}
-        visible={deductVisible}
-        onClose={() => setDeductVisible(false)}
+      {/* 調整 Modal */}
+      <AdjustModal
+        visible={!!adjustSpec}
+        spec={adjustSpec?.spec ?? null}
+        onClose={() => setAdjustSpec(null)}
+        onAdjust={handleAdjust}
       />
     </ScreenContainer>
   );
@@ -419,116 +458,116 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   addBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  searchBar: {
+  searchBox: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
     gap: 8,
+    marginHorizontal: 16,
+    marginVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
-    paddingVertical: 0,
+    fontSize: 14,
+    paddingVertical: 4,
   },
-  categoryList: {
+  filterRow: {
+    flexDirection: "row",
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     gap: 8,
   },
-  categoryChip: {
-    paddingHorizontal: 14,
+  filterChip: {
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
-    marginRight: 8,
   },
-  categoryChipText: {
+  filterText: {
     fontSize: 13,
     fontWeight: "500",
   },
   listContent: {
     paddingHorizontal: 16,
     paddingBottom: 24,
-    gap: 10,
-  },
-  cardWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  card: {
-    flex: 1,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    padding: 14,
-    gap: 8,
-  },
-  cardHeader: {
     gap: 2,
   },
-  cardTitleRow: {
+  itemHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    marginTop: 8,
   },
-  cardName: {
+  itemName: {
     fontSize: 16,
-    fontWeight: "600",
-    flex: 1,
+    fontWeight: "700",
   },
-  cardCategory: {
+  itemCategory: {
     fontSize: 12,
     marginTop: 2,
   },
-  cardFooter: {
+  specCard: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 6,
+  },
+  specCardContent: {
+    flex: 1,
+    gap: 6,
+  },
+  specCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
   },
-  quantityRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-  },
-  quantityText: {
-    fontSize: 28,
-    fontWeight: "700",
-  },
-  unitText: {
+  specName: {
     fontSize: 14,
+    fontWeight: "600",
+    flex: 1,
   },
-  thresholdText: {
-    fontSize: 12,
-  },
-  badge: {
+  statusBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 6,
   },
-  badgeText: {
+  statusText: {
     fontSize: 11,
     fontWeight: "600",
   },
-  deleteBtn: {
+  specCardInfo: {
+    gap: 2,
+  },
+  specQuantity: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  specThreshold: {
+    fontSize: 11,
+  },
+  adjustBtn: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  emptyContainer: {
+  empty: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -546,78 +585,95 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   emptyAddBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
     marginTop: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 12,
   },
   emptyAddBtnText: {
     color: "#fff",
+    fontSize: 14,
     fontWeight: "600",
-    fontSize: 15,
   },
-  // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
     justifyContent: "flex-end",
   },
-  modalSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-    paddingBottom: 36,
-    gap: 12,
+  modalContent: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: "70%",
   },
-  modalHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: "center",
-    marginBottom: 8,
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
   },
   modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  modalBody: {
+    padding: 16,
+    gap: 12,
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  modalValue: {
     fontSize: 20,
     fontWeight: "700",
   },
-  modalItemName: {
-    fontSize: 14,
-    marginBottom: 4,
+  typeButtons: {
+    flexDirection: "row",
+    gap: 8,
   },
-  inputLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    marginBottom: -4,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 14,
+  typeBtn: {
+    flex: 1,
     paddingVertical: 10,
-    fontSize: 15,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  typeBtnText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+  },
+  modalTextArea: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    minHeight: 50,
+    textAlignVertical: "top",
   },
   modalButtons: {
     flexDirection: "row",
-    gap: 12,
-    marginTop: 8,
+    gap: 10,
   },
   modalBtn: {
     flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingVertical: 12,
+    borderRadius: 8,
     alignItems: "center",
-  },
-  cancelBtn: {
     borderWidth: 1,
   },
-  confirmBtn: {},
-  cancelBtnText: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  confirmBtnText: {
-    color: "#fff",
-    fontSize: 15,
+  modalBtnText: {
+    fontSize: 16,
     fontWeight: "600",
   },
 });
