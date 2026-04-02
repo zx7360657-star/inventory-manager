@@ -35,6 +35,8 @@ function ItemCard({
   const [expanded, setExpanded] = useState(false);
   const totalQty = item.specs.reduce((sum, s) => sum + s.quantity, 0);
 
+  const router = useRouter();
+
   return (
     <View style={[styles.itemContainer, { backgroundColor: colors.surface }]}>
       {/* 商品頭部 */}
@@ -43,7 +45,7 @@ function ItemCard({
           styles.itemHeader,
           { opacity: pressed ? 0.85 : 1 },
         ]}
-        onPress={() => setExpanded(!expanded)}
+        onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
       >
         <View style={styles.itemHeaderLeft}>
           <View style={styles.itemIcon}>
@@ -109,7 +111,10 @@ function ItemCard({
                   </View>
                   <TouchableOpacity
                     style={[styles.adjustBtn, { backgroundColor: colors.primary + "18" }]}
-                    onPress={() => onAdjustSpec(spec)}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      onAdjustSpec(spec);
+                    }}
                   >
                     <IconSymbol name="pencil" size={16} color={colors.primary} />
                   </TouchableOpacity>
@@ -124,7 +129,10 @@ function ItemCard({
       {expanded && (
         <Pressable
           style={[styles.deleteBtn, { backgroundColor: colors.error + "18" }]}
-          onPress={onDelete}
+          onPress={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
         >
           <IconSymbol name="trash" size={16} color={colors.error} />
           <Text style={[styles.deleteBtnText, { color: colors.error }]}>刪除商品</Text>

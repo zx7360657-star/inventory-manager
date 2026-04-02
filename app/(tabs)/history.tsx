@@ -128,7 +128,7 @@ function groupByDate(records: HistoryRecord[]): { date: string; data: HistoryRec
 
 export default function HistoryScreen() {
   const colors = useColors();
-  const { state } = useInventory();
+  const { state, deleteHistoryRecord } = useInventory();
   const [filter, setFilter] = useState<FilterType>("all");
 
   const filtered = useMemo(() => {
@@ -251,8 +251,7 @@ export default function HistoryScreen() {
                 key={item.key}
                 record={item.record}
                 onDelete={(id) => {
-                  // TODO: 實作刪除操作紀錄功能
-                  console.log("Delete record:", id);
+                  deleteHistoryRecord(id);
                 }}
               />
             );

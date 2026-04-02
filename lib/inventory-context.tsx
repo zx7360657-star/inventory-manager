@@ -11,6 +11,7 @@ import {
   loadItems,
   saveItems,
   loadHistory,
+  saveHistory,
   addHistoryRecord,
   generateId,
   nowISO,
@@ -31,7 +32,8 @@ type InventoryAction =
   | { type: "ADD_ITEM"; payload: InventoryItem }
   | { type: "UPDATE_ITEM"; payload: InventoryItem }
   | { type: "DELETE_ITEM"; payload: string }
-  | { type: "ADD_HISTORY"; payload: HistoryRecord };
+  | { type: "ADD_HISTORY"; payload: HistoryRecord }
+  | { type: "DELETE_HISTORY"; payload: string };
 
 function reducer(state: InventoryState, action: InventoryAction): InventoryState {
   switch (action.type) {
@@ -52,6 +54,8 @@ function reducer(state: InventoryState, action: InventoryAction): InventoryState
       return { ...state, items: state.items.filter((i) => i.id !== action.payload) };
     case "ADD_HISTORY":
       return { ...state, history: [action.payload, ...state.history].slice(0, 500) };
+    case "DELETE_HISTORY":
+      return { ...state, history: state.history.filter((h) => h.id !== action.payload) };
     default:
       return state;
   }
@@ -71,6 +75,7 @@ interface InventoryContextValue {
     operationType: OperationType,
     notes?: string
   ) => Promise<void>;
+  deleteHistoryRecord: (id: string) => Promise<void>;
   getLowStockItems: () => InventoryItem[];
   getTodayOperationCount: () => number;
 }
@@ -190,6 +195,15 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     ).length;
   }, [state.history]);
 
+  const deleteHistoryRecord = useCallback(
+    async (id: string) => {
+      dispatch({ type: "DELETE_HISTORY", payload: id });
+      const newHistory = state.history.filter((h) => h.id !== id);
+      await saveHistory(newHistory);
+    },
+    [state.history]
+  );
+
   return (
     <InventoryContext.Provider
       value={{
@@ -198,6 +212,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         updateItem,
         deleteItem,
         adjustSpecQuantity,
+        deleteHistoryRecord,
         getLowStockItems,
         getTodayOperationCount,
       }}
