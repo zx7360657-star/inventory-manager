@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -20,215 +20,251 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
 import { ItemSpec, HistoryRecord, getSpecStockStatus, OperationType } from "@/lib/types";
+import { loadUnits } from "@/lib/unit-storage";
 
-// ==================== 操作紀錄項目 ====================
-function HistoryItem({ record }: { record: HistoryRecord }) {
+// ==================== 規格卡片 ====================
+function SpecCardDetail({
+  spec,
+  onEdit,
+  onDelete,
+}: {
+  spec: ItemSpec;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const colors = useColors();
-  const isIn = record.quantityChange > 0;
-  const isOut = record.quantityChange < 0;
-
-  const iconColor = isIn ? colors.success : isOut ? colors.error : colors.warning;
-  const iconName = isIn ? "arrow.up" : isOut ? "arrow.down" : "pencil";
-  const typeLabel = record.operationType === "in" ? "入庫" : record.operationType === "out" ? "出庫" : "調整";
-
-  const date = new Date(record.createdAt);
-  const dateStr = `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}`;
+  const status = getSpecStockStatus(spec);
+  const statusColor =
+    status === "out" ? colors.error : status === "low" ? colors.warning : colors.success;
+  const statusLabel = status === "out" ? "缺貨" : status === "low" ? "低庫存" : "充足";
 
   return (
-    <View style={[styles.historyItem, { borderBottomColor: colors.border }]}>
-      <View style={[styles.historyIcon, { backgroundColor: iconColor + "18" }]}>
-        <IconSymbol name={iconName} size={16} color={iconColor} />
+    <View style={[styles.specCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.specCardHeader}>
+        <View>
+          <Text style={[styles.specName, { color: colors.foreground }]}>{spec.name}</Text>
+          <Text style={[styles.specQty, { color: colors.muted }]}>
+            {spec.quantity} {spec.unit}
+          </Text>
+        </View>
+        <View style={[styles.statusBadge, { backgroundColor: statusColor + "18" }]}>
+          <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
+        </View>
       </View>
-      <View style={styles.historyContent}>
-        <View style={styles.historyRow}>
-          <Text style={[styles.historyType, { color: colors.foreground }]}>{typeLabel}</Text>
-          <Text style={[styles.historyChange, { color: iconColor }]}>
-            {isIn ? "+" : ""}{record.quantityChange}
-          </Text>
-        </View>
-        <View style={styles.historyRow}>
-          <Text style={[styles.historyNote, { color: colors.muted }]}>
-            {record.specName && `[${record.specName}] `}
-            {record.notes || "無備註"}
-          </Text>
-        </View>
-        <Text style={[styles.historyTime, { color: colors.muted }]}>{dateStr}</Text>
+      {spec.lowStockThreshold > 0 && (
+        <Text style={[styles.specThreshold, { color: colors.muted }]}>
+          低庫存門檻: {spec.lowStockThreshold}
+        </Text>
+      )}
+      <View style={styles.specActions}>
+        <Pressable style={[styles.actionBtn, { backgroundColor: colors.primary + "18" }]} onPress={onEdit}>
+          <IconSymbol name="pencil" size={16} color={colors.primary} />
+          <Text style={[styles.actionBtnText, { color: colors.primary }]}>編輯</Text>
+        </Pressable>
+        <Pressable style={[styles.actionBtn, { backgroundColor: colors.error + "18" }]} onPress={onDelete}>
+          <IconSymbol name="trash" size={16} color={colors.error} />
+          <Text style={[styles.actionBtnText, { color: colors.error }]}>刪除</Text>
+        </Pressable>
       </View>
     </View>
   );
 }
 
-// ==================== 庫存調整 Modal ====================
-function AdjustModal({
+// ==================== 規格編輯 Modal ====================
+function SpecEditModal({
   visible,
   spec,
+  units,
   onClose,
-  onAdjust,
+  onSave,
 }: {
   visible: boolean;
   spec: ItemSpec | null;
+  units: string[];
   onClose: () => void;
-  onAdjust: (delta: number, notes: string, type: OperationType) => Promise<void>;
+  onSave: (spec: ItemSpec) => void;
 }) {
   const colors = useColors();
-  const [delta, setDelta] = useState("0");
-  const [notes, setNotes] = useState("");
-  const [type, setType] = useState<OperationType>("out");
-  const [loading, setLoading] = useState(false);
+  const [name, setName] = useState(spec?.name ?? "");
+  const [quantity, setQuantity] = useState(spec?.quantity.toString() ?? "0");
+  const [unit, setUnit] = useState(spec?.unit ?? "");
+  const [threshold, setThreshold] = useState(spec?.lowStockThreshold.toString() ?? "0");
+  const [showUnitPicker, setShowUnitPicker] = useState(false);
+  const [customUnit, setCustomUnit] = useState("");
 
   if (!spec) return null;
 
-  const handleAdjust = useCallback(async () => {
-    const d = parseInt(delta, 10);
-    if (isNaN(d) || d === 0) {
+  const handleSave = () => {
+    if (!name.trim()) {
+      Alert.alert("錯誤", "請輸入規格名稱");
+      return;
+    }
+    if (!unit.trim()) {
+      Alert.alert("錯誤", "請選擇或輸入單位");
+      return;
+    }
+
+    const qty = parseInt(quantity, 10);
+    const thresh = parseInt(threshold, 10);
+    if (isNaN(qty) || qty < 0) {
       Alert.alert("錯誤", "請輸入有效的數量");
       return;
     }
-    if (type === "out" && spec.quantity < d) {
-      Alert.alert("錯誤", `庫存不足，目前庫存 ${spec.quantity} ${spec.unit}`);
-      return;
-    }
-    setLoading(true);
-    try {
-      await onAdjust(type === "out" ? -d : d, notes, type);
-      setDelta("0");
-      setNotes("");
-      onClose();
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-    } catch (err) {
-      Alert.alert("錯誤", "操作失敗");
-    } finally {
-      setLoading(false);
-    }
-  }, [delta, notes, type, spec, onAdjust, onClose]);
+
+    onSave({
+      ...spec,
+      name: name.trim(),
+      quantity: qty,
+      unit: unit.trim(),
+      lowStockThreshold: isNaN(thresh) ? 0 : thresh,
+    });
+    onClose();
+  };
 
   return (
     <Modal visible={visible} transparent animationType="slide">
-      <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
-        <View style={[styles.modalContent, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={[styles.modalOverlay, { backgroundColor: colors.background + "99" }]}
+      >
+        <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
           <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-              調整庫存 - {spec.name}
-            </Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>編輯規格</Text>
             <Pressable onPress={onClose}>
               <IconSymbol name="xmark" size={20} color={colors.muted} />
             </Pressable>
           </View>
 
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
-            <ScrollView contentContainerStyle={styles.modalBody}>
-              {/* 目前庫存 */}
-              <View style={styles.modalSection}>
-                <Text style={[styles.modalLabel, { color: colors.muted }]}>目前庫存</Text>
-                <Text style={[styles.modalValue, { color: colors.foreground }]}>
-                  {spec.quantity} {spec.unit}
-                </Text>
-              </View>
+          <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+            {/* 規格名稱 */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: colors.foreground }]}>規格名稱</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                ]}
+                value={name}
+                onChangeText={setName}
+                placeholder="例如: 7尺、S號"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
 
-              {/* 操作類型 */}
-              <View style={styles.modalSection}>
-                <Text style={[styles.modalLabel, { color: colors.muted }]}>操作類型</Text>
-                <View style={styles.typeButtons}>
-                  {(["in", "out", "adjust"] as OperationType[]).map((t) => (
+            {/* 數量 */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: colors.foreground }]}>庫存數量</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                ]}
+                value={quantity}
+                onChangeText={setQuantity}
+                keyboardType="number-pad"
+                placeholder="0"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
+
+            {/* 單位 */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: colors.foreground }]}>單位</Text>
+              <Pressable
+                style={[styles.unitSelector, { backgroundColor: colors.background, borderColor: colors.border }]}
+                onPress={() => setShowUnitPicker(!showUnitPicker)}
+              >
+                <Text style={[styles.unitSelectorText, { color: unit ? colors.foreground : colors.muted }]}>
+                  {unit || "選擇或輸入單位"}
+                </Text>
+                <IconSymbol name="chevron.down" size={16} color={colors.muted} />
+              </Pressable>
+
+              {showUnitPicker && (
+                <View style={[styles.unitList, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  {units.map((u) => (
                     <Pressable
-                      key={t}
-                      style={[
-                        styles.typeBtn,
-                        {
-                          backgroundColor: type === t ? colors.primary : colors.surface,
-                          borderColor: colors.border,
-                        },
-                      ]}
-                      onPress={() => setType(t)}
+                      key={u}
+                      style={[styles.unitItem, { borderBottomColor: colors.border }]}
+                      onPress={() => {
+                        setUnit(u);
+                        setShowUnitPicker(false);
+                      }}
                     >
-                      <Text
-                        style={[
-                          styles.typeBtnText,
-                          { color: type === t ? "#fff" : colors.foreground },
-                        ]}
-                      >
-                        {t === "in" ? "入庫" : t === "out" ? "出庫" : "調整"}
-                      </Text>
+                      <Text style={[styles.unitItemText, { color: colors.foreground }]}>{u}</Text>
+                      {unit === u && <IconSymbol name="checkmark" size={16} color={colors.primary} />}
                     </Pressable>
                   ))}
                 </View>
-              </View>
+              )}
 
-              {/* 數量 */}
-              <View style={styles.modalSection}>
-                <Text style={[styles.modalLabel, { color: colors.muted }]}>數量</Text>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    { color: colors.foreground, borderColor: colors.border },
-                  ]}
-                  value={delta}
-                  onChangeText={setDelta}
-                  keyboardType="numeric"
-                  placeholder="0"
-                  placeholderTextColor={colors.muted}
-                  returnKeyType="done"
-                />
-              </View>
+              {/* 自訂單位輸入 */}
+              <TextInput
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground, marginTop: 8 },
+                ]}
+                value={customUnit}
+                onChangeText={(text) => {
+                  setCustomUnit(text);
+                  if (text.trim()) setUnit(text.trim());
+                }}
+                placeholder="或輸入自訂單位"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
 
-              {/* 備註 */}
-              <View style={styles.modalSection}>
-                <Text style={[styles.modalLabel, { color: colors.muted }]}>備註</Text>
-                <TextInput
-                  style={[
-                    styles.modalTextArea,
-                    { color: colors.foreground, borderColor: colors.border },
-                  ]}
-                  value={notes}
-                  onChangeText={setNotes}
-                  placeholder="輸入備註..."
-                  placeholderTextColor={colors.muted}
-                  multiline
-                  numberOfLines={2}
-                  returnKeyType="done"
-                />
-              </View>
+            {/* 低庫存門檻 */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: colors.foreground }]}>低庫存門檻 (選填)</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                ]}
+                value={threshold}
+                onChangeText={setThreshold}
+                keyboardType="number-pad"
+                placeholder="0"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
+          </ScrollView>
 
-              {/* 按鈕 */}
-              <View style={styles.modalButtons}>
-                <TouchableOpacity
-                  style={[styles.modalBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                  onPress={onClose}
-                >
-                  <Text style={[styles.modalBtnText, { color: colors.foreground }]}>取消</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalBtn, { backgroundColor: colors.primary }]}
-                  onPress={handleAdjust}
-                  disabled={loading}
-                >
-                  <Text style={[styles.modalBtnText, { color: "#fff" }]}>
-                    {loading ? "處理中..." : "確認"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
+          <View style={styles.buttonGroup}>
+            <Pressable
+              style={[styles.cancelBtn, { backgroundColor: colors.background, borderColor: colors.border }]}
+              onPress={onClose}
+            >
+              <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>取消</Text>
+            </Pressable>
+            <Pressable style={[styles.confirmBtn, { backgroundColor: colors.primary }]} onPress={handleSave}>
+              <Text style={styles.confirmBtnText}>保存</Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 // ==================== 主畫面 ====================
 export default function ItemDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const router = useRouter();
   const colors = useColors();
-  const { state, adjustSpecQuantity } = useInventory();
+  const router = useRouter();
+  const { id } = useLocalSearchParams();
+  const { state, updateItem } = useInventory();
+  const [units, setUnits] = useState<string[]>([]);
+  const [editingSpec, setEditingSpec] = useState<ItemSpec | null>(null);
+  const [isAddingSpec, setIsAddingSpec] = useState(false);
 
-  const item = state.items.find((i) => i.id === id);
-  const itemHistory = state.history.filter((r) => r.itemId === id);
+  // 載入單位
+  React.useEffect(() => {
+    loadUnits().then(setUnits);
+  }, []);
 
-  const [selectedSpec, setSelectedSpec] = useState<ItemSpec | null>(item?.specs[0] ?? null);
-  const [adjustVisible, setAdjustVisible] = useState(false);
+  // 查找商品
+  const item = useMemo(() => state.items.find((i) => i.id === id), [state.items, id]);
 
   if (!item) {
     return (
@@ -240,13 +276,66 @@ export default function ItemDetailScreen() {
     );
   }
 
-  const handleAdjust = useCallback(
-    async (delta: number, notes: string, type: OperationType) => {
-      if (!selectedSpec) return;
-      await adjustSpecQuantity(item.id, selectedSpec.id, delta, type, notes);
-    },
-    [item.id, selectedSpec, adjustSpecQuantity]
+  // 相關操作紀錄
+  const relatedHistory = useMemo(
+    () => state.history.filter((h) => h.itemId === item.id).slice(0, 10),
+    [state.history, item.id]
   );
+
+  // 編輯規格
+  const handleEditSpec = async (updatedSpec: ItemSpec) => {
+    const updated = {
+      ...item,
+      specs: item.specs.map((s) => (s.id === updatedSpec.id ? updatedSpec : s)),
+      updatedAt: new Date().toISOString(),
+    };
+    await updateItem(updated);
+    setEditingSpec(null);
+  };
+
+  // 新增規格
+  const handleAddSpec = async (newSpec: ItemSpec) => {
+    const updated = {
+      ...item,
+      specs: [...item.specs, newSpec],
+      updatedAt: new Date().toISOString(),
+    };
+    await updateItem(updated);
+    setIsAddingSpec(false);
+  };
+
+  // 刪除規格
+  const handleDeleteSpec = (specId: string) => {
+    if (item.specs.length === 1) {
+      Alert.alert("錯誤", "商品至少需要一個規格");
+      return;
+    }
+
+    Alert.alert("刪除規格", "確定要刪除此規格嗎？", [
+      { text: "取消", style: "cancel" },
+      {
+        text: "刪除",
+        style: "destructive",
+        onPress: async () => {
+          const updated = {
+            ...item,
+            specs: item.specs.filter((s) => s.id !== specId),
+            updatedAt: new Date().toISOString(),
+          };
+          await updateItem(updated);
+        },
+      },
+    ]);
+  };
+
+  // 新規格物件
+  const newSpec: ItemSpec = {
+    id: `spec-${Date.now()}`,
+    name: "",
+    quantity: 0,
+    unit: "",
+    lowStockThreshold: 0,
+  };
 
   return (
     <ScreenContainer containerClassName="bg-background">
@@ -255,142 +344,90 @@ export default function ItemDetailScreen() {
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
           <IconSymbol name="chevron.left" size={22} color={colors.primary} />
         </Pressable>
-        <Text style={[styles.navTitle, { color: colors.foreground }]}>商品詳情</Text>
-        <Pressable style={styles.editBtn} onPress={() => router.push({ pathname: "/item/form", params: { editId: item.id } })}>
-          <IconSymbol name="pencil" size={20} color={colors.primary} />
-        </Pressable>
+        <Text style={[styles.navTitle, { color: colors.foreground }]} numberOfLines={1}>
+          {item.name}
+        </Text>
+        <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* 商品基本資訊 */}
-        <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.itemName, { color: colors.foreground }]}>{item.name}</Text>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* 商品資訊 */}
+        <View style={[styles.infoBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.infoRow}>
-            <View style={styles.infoPair}>
-              <Text style={[styles.infoLabel, { color: colors.muted }]}>分類</Text>
-              <Text style={[styles.infoValue, { color: colors.foreground }]}>{item.category}</Text>
-            </View>
-            <View style={styles.infoPair}>
-              <Text style={[styles.infoLabel, { color: colors.muted }]}>規格數</Text>
-              <Text style={[styles.infoValue, { color: colors.foreground }]}>{item.specs.length}</Text>
-            </View>
+            <Text style={[styles.infoLabel, { color: colors.muted }]}>分類</Text>
+            <Text style={[styles.infoValue, { color: colors.foreground }]}>{item.category}</Text>
           </View>
           {item.notes && (
-            <View style={styles.notesBox}>
-              <Text style={[styles.notesLabel, { color: colors.muted }]}>備註</Text>
-              <Text style={[styles.notesText, { color: colors.foreground }]}>{item.notes}</Text>
+            <View style={styles.infoRow}>
+              <Text style={[styles.infoLabel, { color: colors.muted }]}>備註</Text>
+              <Text style={[styles.infoValue, { color: colors.foreground }]}>{item.notes}</Text>
             </View>
           )}
         </View>
 
-        {/* 規格選擇 */}
-        {item.specs.length > 0 && (
-          <View style={styles.specsContainer}>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>規格</Text>
-            <FlatList
-              data={item.specs}
-              keyExtractor={(spec) => spec.id}
-              scrollEnabled={false}
-              renderItem={({ item: spec }) => {
-                const status = getSpecStockStatus(spec);
-                const isSelected = selectedSpec?.id === spec.id;
-                const statusColor =
-                  status === "out" ? colors.error : status === "low" ? colors.warning : colors.success;
+        {/* 規格列表 */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>規格管理</Text>
+            <Pressable
+              style={[styles.addSpecBtn, { backgroundColor: colors.primary }]}
+              onPress={() => setIsAddingSpec(true)}
+            >
+              <IconSymbol name="plus" size={16} color="#fff" />
+              <Text style={styles.addSpecBtnText}>新增規格</Text>
+            </Pressable>
+          </View>
 
-                return (
-                  <Pressable
-                    style={[
-                      styles.specItem,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: isSelected ? colors.primary : colors.border,
-                        borderWidth: isSelected ? 2 : 1,
-                      },
-                    ]}
-                    onPress={() => setSelectedSpec(spec)}
-                  >
-                    <View style={styles.specInfo}>
-                      <Text style={[styles.specName, { color: colors.foreground }]}>
-                        {spec.name}
-                      </Text>
-                      <Text style={[styles.specQuantity, { color: statusColor }]}>
-                        {spec.quantity} {spec.unit}
-                      </Text>
-                      {spec.lowStockThreshold > 0 && (
-                        <Text style={[styles.specThreshold, { color: colors.muted }]}>
-                          門檻: {spec.lowStockThreshold}
-                        </Text>
-                      )}
-                    </View>
-                    <View
-                      style={[
-                        styles.specBadge,
-                        {
-                          backgroundColor: statusColor + "18",
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.specBadgeText,
-                          {
-                            color: statusColor,
-                          },
-                        ]}
-                      >
-                        {status === "out" ? "缺貨" : status === "low" ? "低庫存" : "充足"}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              }}
+          {item.specs.map((spec) => (
+            <SpecCardDetail
+              key={spec.id}
+              spec={spec}
+              onEdit={() => setEditingSpec(spec)}
+              onDelete={() => handleDeleteSpec(spec.id)}
             />
-          </View>
-        )}
-
-        {/* 操作按鈕 */}
-        {selectedSpec && (
-          <View style={styles.actionButtons}>
-            <TouchableOpacity
-              style={[styles.actionBtn, { backgroundColor: colors.success }]}
-              onPress={() => {
-                setAdjustVisible(true);
-              }}
-            >
-              <IconSymbol name="arrow.up" size={18} color="#fff" />
-              <Text style={styles.actionBtnText}>入庫</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, { backgroundColor: colors.error }]}
-              onPress={() => {
-                setAdjustVisible(true);
-              }}
-            >
-              <IconSymbol name="arrow.down" size={18} color="#fff" />
-              <Text style={styles.actionBtnText}>出庫</Text>
-            </TouchableOpacity>
-          </View>
-        )}
+          ))}
+        </View>
 
         {/* 操作紀錄 */}
-        {itemHistory.length > 0 && (
-          <View style={styles.historySection}>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>操作紀錄</Text>
-            <View style={[styles.historyList, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              {itemHistory.map((record) => (
-                <HistoryItem key={record.id} record={record} />
-              ))}
-            </View>
+        {relatedHistory.length > 0 && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>最近操作</Text>
+            {relatedHistory.map((record) => (
+              <View
+                key={record.id}
+                style={[styles.historyItem, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Text style={[styles.historyType, { color: colors.foreground }]}>
+                  {record.operationType === "in" ? "入庫" : record.operationType === "out" ? "出庫" : "調整"}
+                </Text>
+                <Text style={[styles.historyQty, { color: colors.foreground }]}>
+                  {record.specName} {record.quantityChange > 0 ? "+" : ""}{record.quantityChange}
+                </Text>
+                <Text style={[styles.historyTime, { color: colors.muted }]}>
+                  {new Date(record.createdAt).toLocaleDateString()}
+                </Text>
+              </View>
+            ))}
           </View>
         )}
       </ScrollView>
 
-      {/* 調整 Modal */}
-      <AdjustModal
-        visible={adjustVisible}
-        spec={selectedSpec}
-        onClose={() => setAdjustVisible(false)}
-        onAdjust={handleAdjust}
+      {/* 規格編輯 Modal */}
+      <SpecEditModal
+        visible={!!editingSpec}
+        spec={editingSpec}
+        units={units}
+        onClose={() => setEditingSpec(null)}
+        onSave={handleEditSpec}
+      />
+
+      {/* 新增規格 Modal */}
+      <SpecEditModal
+        visible={isAddingSpec}
+        spec={newSpec}
+        units={units}
+        onClose={() => setIsAddingSpec(false)}
+        onSave={handleAddSpec}
       />
     </ScreenContainer>
   );
@@ -414,163 +451,103 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: "center",
   },
-  editBtn: {
-    padding: 4,
-  },
-  scrollContent: {
+  content: {
     padding: 16,
     gap: 16,
     paddingBottom: 32,
   },
-  notFound: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  notFoundText: {
-    fontSize: 16,
-  },
-  section: {
-    borderRadius: 14,
+  infoBox: {
+    borderRadius: 12,
     borderWidth: 1,
-    padding: 16,
-    gap: 12,
-  },
-  itemName: {
-    fontSize: 24,
-    fontWeight: "700",
+    padding: 12,
+    gap: 8,
   },
   infoRow: {
     flexDirection: "row",
-    gap: 16,
-  },
-  infoPair: {
-    flex: 1,
-    gap: 4,
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   infoLabel: {
     fontSize: 12,
     fontWeight: "600",
     textTransform: "uppercase",
-    letterSpacing: 0.3,
   },
   infoValue: {
-    fontSize: 15,
-  },
-  notesBox: {
-    gap: 4,
-    marginTop: 4,
-  },
-  notesLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
-  },
-  notesText: {
     fontSize: 14,
-    lineHeight: 20,
+    fontWeight: "500",
   },
-  specsContainer: {
-    gap: 8,
+  section: {
+    gap: 10,
   },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  specItem: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 14,
-    marginBottom: 8,
   },
-  specInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  specName: {
+  sectionTitle: {
     fontSize: 16,
-    fontWeight: "600",
-  },
-  specQuantity: {
-    fontSize: 18,
     fontWeight: "700",
   },
-  specThreshold: {
-    fontSize: 12,
-  },
-  specBadge: {
+  addSpecBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  addSpecBtnText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#fff",
+  },
+  specCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  specCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  specName: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  specQty: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
-  specBadgeText: {
-    fontSize: 12,
+  statusText: {
+    fontSize: 11,
     fontWeight: "600",
   },
-  actionButtons: {
+  specThreshold: {
+    fontSize: 11,
+  },
+  specActions: {
     flexDirection: "row",
-    gap: 12,
+    gap: 8,
   },
   actionBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    paddingVertical: 14,
-    borderRadius: 12,
+    gap: 4,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
   actionBtnText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  historySection: {
-    gap: 8,
-  },
-  historyList: {
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  historyItem: {
-    flexDirection: "row",
-    gap: 10,
-    padding: 12,
-    borderBottomWidth: 0.5,
-  },
-  historyIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  historyContent: {
-    flex: 1,
-    gap: 2,
-  },
-  historyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  historyType: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  historyChange: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  historyNote: {
     fontSize: 12,
-  },
-  historyTime: {
-    fontSize: 11,
+    fontWeight: "600",
   },
   modalOverlay: {
     flex: 1,
@@ -579,7 +556,7 @@ const styles = StyleSheet.create({
   modalContent: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    maxHeight: "80%",
+    maxHeight: "90%",
   },
   modalHeader: {
     flexDirection: "row",
@@ -590,70 +567,112 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0.5,
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "600",
   },
   modalBody: {
     padding: 16,
     gap: 16,
   },
-  modalSection: {
-    gap: 8,
+  inputGroup: {
+    gap: 6,
   },
-  modalLabel: {
-    fontSize: 12,
+  label: {
+    fontSize: 13,
     fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
   },
-  modalValue: {
-    fontSize: 20,
-    fontWeight: "700",
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
   },
-  typeButtons: {
+  unitSelector: {
     flexDirection: "row",
-    gap: 8,
-  },
-  typeBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
     alignItems: "center",
-  },
-  typeBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  modalInput: {
+    justifyContent: "space-between",
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 16,
   },
-  modalTextArea: {
+  unitSelectorText: {
+    fontSize: 14,
+    flex: 1,
+  },
+  unitList: {
     borderWidth: 1,
     borderRadius: 8,
+    marginTop: 4,
+    maxHeight: 150,
+  },
+  unitItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14,
-    minHeight: 60,
-    textAlignVertical: "top",
+    borderBottomWidth: 0.5,
   },
-  modalButtons: {
+  unitItemText: {
+    fontSize: 14,
+  },
+  buttonGroup: {
     flexDirection: "row",
     gap: 10,
+    padding: 16,
+    borderTopWidth: 0.5,
   },
-  modalBtn: {
+  cancelBtn: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: "center",
     borderWidth: 1,
   },
-  modalBtnText: {
-    fontSize: 16,
+  cancelBtnText: {
+    fontSize: 14,
     fontWeight: "600",
+  },
+  confirmBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  confirmBtnText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#fff",
+  },
+  historyItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  historyType: {
+    fontSize: 12,
+    fontWeight: "600",
+    flex: 1,
+  },
+  historyQty: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  historyTime: {
+    fontSize: 11,
+  },
+  notFound: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  notFoundText: {
+    fontSize: 14,
   },
 });
