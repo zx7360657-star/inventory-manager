@@ -12,14 +12,14 @@ export default function SettingsScreen() {
   const settings: Array<{id: string; icon: any; title: string; description: string; onPress: () => void}> = [
     {
       id: "categories",
-      icon: "tag.fill",
+      icon: "tag",
       title: "分類管理",
       description: "新增、編輯或刪除分類",
       onPress: () => router.push("/settings/categories"),
     },
     {
       id: "units",
-      icon: "ruler",
+      icon: "scalemass",
       title: "單位管理",
       description: "新增、編輯或刪除單位",
       onPress: () => router.push("/settings/units"),

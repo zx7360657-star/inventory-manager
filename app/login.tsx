@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, ActivityIndicator, Linking, Platform } from "react-native";
 import { useAuth } from "@/hooks/use-auth";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
@@ -10,13 +10,23 @@ export default function LoginScreen() {
 
   useEffect(() => {
     if (isAuthenticated && user) {
-      router.replace("/(tabs)");
+      router.replace("/teams");
     }
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, user, router]);
 
   const handleLogin = async () => {
-    // 使用 useAuth 的登入方法
-    // 實際登入邏輯由 useAuth hook 處理
+    try {
+      const apiUrl = process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000";
+      const loginUrl = `${apiUrl}/auth/login`;
+
+      if (Platform.OS === "web") {
+        window.location.href = loginUrl;
+      } else {
+        await Linking.openURL(loginUrl);
+      }
+    } catch (error) {
+      console.error("Login error:", error);
+    }
   };
 
   if (loading) {
@@ -46,7 +56,7 @@ export default function LoginScreen() {
 
       <View className="w-full max-w-sm gap-4">
         <Pressable
-          className="bg-primary px-6 py-4 rounded-lg items-center"
+          className="bg-primary px-6 py-4 rounded-lg items-center active:opacity-80"
           onPress={handleLogin}
         >
           <Text className="text-background font-semibold text-base">

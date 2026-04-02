@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   TouchableOpacity,
+  Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
@@ -23,7 +24,7 @@ const FILTER_OPTIONS: { key: FilterType; label: string }[] = [
   { key: "adjust", label: "調整" },
 ];
 
-function RecordCard({ record }: { record: HistoryRecord }) {
+function RecordCard({ record, onDelete }: { record: HistoryRecord; onDelete: (id: string) => void }) {
   const colors = useColors();
   const router = useRouter();
 
@@ -39,50 +40,77 @@ function RecordCard({ record }: { record: HistoryRecord }) {
   const dateStr = `${date.getFullYear()}/${(date.getMonth() + 1).toString().padStart(2, "0")}/${date.getDate().toString().padStart(2, "0")}`;
   const timeStr = `${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}`;
 
+  const handleDelete = () => {
+    Alert.alert(
+      "刪除紀錄",
+      `確定要刪除「${record.itemName}」的操作紀錄嗎？`,
+      [
+        { text: "取消", onPress: () => {}, style: "cancel" },
+        {
+          text: "刪除",
+          onPress: () => onDelete(record.id),
+          style: "destructive",
+        },
+      ]
+    );
+  };
+
   return (
-    <Pressable
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.card,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          opacity: pressed ? 0.85 : 1,
         },
       ]}
-      onPress={() =>
-        router.push({ pathname: "/item/[id]", params: { id: record.itemId } })
-      }
     >
-      <View style={[styles.iconBox, { backgroundColor: iconColor + "18" }]}>
-        <IconSymbol name={iconName} size={20} color={iconColor} />
-      </View>
-      <View style={styles.content}>
-        <View style={styles.topRow}>
-          <Text style={[styles.itemName, { color: colors.foreground }]} numberOfLines={1}>
-            {record.itemName}
-          </Text>
-          <Text style={[styles.change, { color: iconColor }]}>
-            {isIn ? "+" : ""}{record.quantityChange}
-          </Text>
+      <Pressable
+        style={{ flex: 1 }}
+        onPress={() =>
+          router.push({ pathname: "/item/[id]", params: { id: record.itemId } })
+        }
+      >
+        <View style={[styles.iconBox, { backgroundColor: iconColor + "18" }]}>
+          <IconSymbol name={iconName} size={20} color={iconColor} />
         </View>
-        <View style={styles.bottomRow}>
-          <View style={[styles.typeBadge, { backgroundColor: iconColor + "18" }]}>
-            <Text style={[styles.typeText, { color: iconColor }]}>{typeLabel}</Text>
-          </View>
-          <Text style={[styles.stockChange, { color: colors.muted }]}>
-            {record.quantityBefore} → {record.quantityAfter}
-          </Text>
-          {record.notes && (
-            <Text style={[styles.notes, { color: colors.muted }]} numberOfLines={1}>
-              · {record.notes}
+        <View style={styles.content}>
+          <View style={styles.topRow}>
+            <Text style={[styles.itemName, { color: colors.foreground }]} numberOfLines={1}>
+              {record.itemName}
             </Text>
-          )}
+            <Text style={[styles.change, { color: iconColor }]}>
+              {isIn ? "+" : ""}{record.quantityChange}
+            </Text>
+          </View>
+          <View style={styles.bottomRow}>
+            <View style={[styles.typeBadge, { backgroundColor: iconColor + "18" }]}>
+              <Text style={[styles.typeText, { color: iconColor }]}>{typeLabel}</Text>
+            </View>
+            <Text style={[styles.stockChange, { color: colors.muted }]}>
+              {record.quantityBefore} → {record.quantityAfter}
+            </Text>
+            {record.notes && (
+              <Text style={[styles.notes, { color: colors.muted }]} numberOfLines={1}>
+                · {record.notes}
+              </Text>
+            )}
+          </View>
+          <Text style={[styles.dateTime, { color: colors.muted }]}>
+            {dateStr} {timeStr}
+          </Text>
         </View>
-        <Text style={[styles.dateTime, { color: colors.muted }]}>
-          {dateStr} {timeStr}
-        </Text>
-      </View>
-    </Pressable>
+      </Pressable>
+      <Pressable
+        style={({ pressed }) => [
+          styles.deleteBtn,
+          { opacity: pressed ? 0.7 : 1 },
+        ]}
+        onPress={handleDelete}
+      >
+        <IconSymbol name="trash.fill" size={18} color={colors.error} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -218,7 +246,16 @@ export default function HistoryScreen() {
                 </View>
               );
             }
-            return <RecordCard record={item.record} />;
+            return (
+              <RecordCard
+                key={item.key}
+                record={item.record}
+                onDelete={(id) => {
+                  // TODO: 實作刪除操作紀錄功能
+                  console.log("Delete record:", id);
+                }}
+              />
+            );
           }}
         />
       )}
@@ -378,5 +415,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     lineHeight: 20,
+  },
+  deleteBtn: {
+    padding: 8,
+    justifyContent: "center",
+    alignItems: "center",
   },
 });

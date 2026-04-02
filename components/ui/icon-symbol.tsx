@@ -35,6 +35,10 @@ const MAPPING = {
   "tray.fill": "inbox",
   "bell.fill": "notifications",
   "slider.horizontal.3": "tune",
+  "tag": "local-offer",
+  "scalemass": "straighten",
+  "trash.fill": "delete-forever",
+  "gear": "settings",
 } as IconMapping;
 
 /**
