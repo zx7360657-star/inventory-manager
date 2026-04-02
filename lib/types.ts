@@ -48,9 +48,10 @@ export function getSpecStockStatus(spec: ItemSpec): StockStatus {
 
 // 計算商品整體的庫存狀態（不管是否有規格低庫存）
 export function getItemStockStatus(item: InventoryItem): StockStatus {
-  if (item.specs.length === 0) return "ok";
-  const hasOut = item.specs.some((s) => getSpecStockStatus(s) === "out");
-  const hasLow = item.specs.some((s) => getSpecStockStatus(s) === "low");
+  const specs = item.specs ?? [];
+  if (specs.length === 0) return "ok";
+  const hasOut = specs.some((s) => getSpecStockStatus(s) === "out");
+  const hasLow = specs.some((s) => getSpecStockStatus(s) === "low");
   if (hasOut) return "out";
   if (hasLow) return "low";
   return "ok";
@@ -68,21 +69,24 @@ export const UNITS_STORAGE_KEY = "@inventory_units";
  * 取得商品的總庫存數量（所有規格加總）
  */
 export function getItemTotalQuantity(item: InventoryItem): number {
-  return item.specs.reduce((sum, spec) => sum + spec.quantity, 0);
+  const specs = item.specs ?? [];
+  return specs.reduce((sum, spec) => sum + spec.quantity, 0);
 }
 
 /**
  * 取得商品的主要單位（第一個規格的單位，或 undefined）
  */
 export function getItemPrimaryUnit(item: InventoryItem): string | undefined {
-  return item.specs[0]?.unit;
+  const specs = item.specs ?? [];
+  return specs[0]?.unit;
 }
 
 /**
  * 取得商品中低庫存的規格列表
  */
 export function getItemLowStockSpecs(item: InventoryItem): ItemSpec[] {
-  return item.specs.filter((spec) => spec.quantity <= spec.lowStockThreshold && spec.lowStockThreshold > 0);
+  const specs = item.specs ?? [];
+  return specs.filter((spec) => spec.quantity <= spec.lowStockThreshold && spec.lowStockThreshold > 0);
 }
 
 /**
