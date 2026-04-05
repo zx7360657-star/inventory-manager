@@ -189,7 +189,7 @@ export default function HomeScreen() {
                   低庫存警報
                 </Text>
               </View>
-              <Pressable onPress={() => router.push("/(tabs)/inventory")}>
+              <Pressable onPress={() => router.push({ pathname: "/(tabs)/inventory", params: { filter: "lowStock" } })}>
                 <Text style={[styles.sectionLink, { color: colors.primary }]}>查看全部</Text>
               </Pressable>
             </View>
