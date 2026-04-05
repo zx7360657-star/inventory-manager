@@ -349,10 +349,10 @@ export default function InventoryScreen() {
     type: "in" | "out";
   } | null>(null);
 
-  // 載入分類
+  // 載入分類 - 每當 items 變更時都重新載入
   useEffect(() => {
     loadCategories().then(setCategories);
-  }, []);
+  }, [state.items]);
 
   // 過濾商品
   const filtered = state.items.filter((item: InventoryItem) => {
@@ -455,6 +455,7 @@ export default function InventoryScreen() {
             }
           >
             <Text
+              numberOfLines={1}
               style={[
                 styles.categoryTagText,
                 {
@@ -559,6 +560,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 0.5,
+    maxWidth: 100, // 限制最大寬度
   },
   categoryTagText: {
     fontSize: 12,
