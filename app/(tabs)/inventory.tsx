@@ -13,7 +13,7 @@ import {
   ScrollView,
 } from "react-native";
 import { useState, useEffect } from "react";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -349,17 +349,6 @@ export default function InventoryScreen() {
     spec: ItemSpec;
     type: "in" | "out";
   } | null>(null);
-  const [filterLowStock, setFilterLowStock] = useState(false);
-  const params = useLocalSearchParams();
-
-  // 從路由參數讀取篩選狀態
-  useEffect(() => {
-    if (params?.filter === "lowStock") {
-      setFilterLowStock(true);
-    } else {
-      setFilterLowStock(false);
-    }
-  }, [params]);
 
   // 載入分類 - 每當 items 變更時都重新載入
   useEffect(() => {
@@ -370,8 +359,7 @@ export default function InventoryScreen() {
   const filtered = state.items.filter((item: InventoryItem) => {
     const matchSearch = item.name.toLowerCase().includes(search.toLowerCase());
     const matchCategory = !selectedCategory || item.category === selectedCategory;
-    const matchLowStock = !filterLowStock || item.specs.some((spec) => spec.quantity < spec.lowStockThreshold || spec.quantity <= 0);
-    return matchSearch && matchCategory && matchLowStock;
+    return matchSearch && matchCategory;
   });
 
   // 刪除商品
