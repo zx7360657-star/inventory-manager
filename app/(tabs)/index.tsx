@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { View, Text, ScrollView, Pressable, StyleSheet, TouchableOpacity, FlatList } from "react-native";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
@@ -93,6 +93,7 @@ export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
   const { state } = useInventory();
+  const [expandedLowStock, setExpandedLowStock] = useState(false);
 
   // 統計數據
   const stats = useMemo(() => {
@@ -116,7 +117,7 @@ export default function HomeScreen() {
   }, [state.items, state.history]);
 
   // 低庫存警報列表
-  const lowStockAlerts = useMemo(() => {
+  const allLowStockAlerts = useMemo(() => {
     const alerts: Array<{ item: InventoryItem; spec: any }> = [];
     for (const item of state.items) {
       const lowSpecs = getItemLowStockSpecs(item);
@@ -125,8 +126,12 @@ export default function HomeScreen() {
       }
     }
     // 按庫存量排序（最低的優先）
-    return alerts.sort((a, b) => a.spec.quantity - b.spec.quantity).slice(0, 5);
+    return alerts.sort((a, b) => a.spec.quantity - b.spec.quantity);
   }, [state.items]);
+
+  // 根據展開狀態決定顯示的警報
+  const displayedLowStockAlerts = expandedLowStock ? allLowStockAlerts : allLowStockAlerts.slice(0, 5);
+  const hasMoreAlerts = allLowStockAlerts.length > 5;
 
   // 最近操作紀錄
   const recentOps = useMemo(() => {
@@ -180,7 +185,7 @@ export default function HomeScreen() {
         </View>
 
         {/* 低庫存警報 */}
-        {lowStockAlerts.length > 0 && (
+        {allLowStockAlerts.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
                 <View style={styles.sectionTitleRow}>
@@ -189,12 +194,16 @@ export default function HomeScreen() {
                   低庫存警報
                 </Text>
               </View>
-              <Pressable onPress={() => router.push("/(tabs)/inventory")}>
-                <Text style={[styles.sectionLink, { color: colors.primary }]}>查看全部</Text>
-              </Pressable>
+              {hasMoreAlerts && (
+                <Pressable onPress={() => setExpandedLowStock(!expandedLowStock)}>
+                  <Text style={[styles.sectionLink, { color: colors.primary }]}>
+                    {expandedLowStock ? "收起" : `查看全部 (${allLowStockAlerts.length})`}
+                  </Text>
+                </Pressable>
+              )}
             </View>
             <FlatList
-              data={lowStockAlerts}
+              data={displayedLowStockAlerts}
               keyExtractor={(item, idx) => `${item.item.id}_${item.spec.id}_${idx}`}
               scrollEnabled={false}
               renderItem={({ item }) => <LowStockCard item={item.item} spec={item.spec} />}
