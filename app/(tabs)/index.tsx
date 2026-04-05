@@ -58,17 +58,18 @@ function LowStockCard({ item, spec }: { item: InventoryItem; spec: any }) {
   const statusColor = status === "out" ? colors.error : colors.warning;
 
   return (
-    <Pressable
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.lowStockCard,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
           borderLeftColor: statusColor,
-          opacity: pressed ? 0.85 : 1,
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
         },
       ]}
-      onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
     >
       <View style={styles.lowStockContent}>
         <Text style={[styles.lowStockName, { color: colors.foreground }]}>
@@ -79,12 +80,20 @@ function LowStockCard({ item, spec }: { item: InventoryItem; spec: any }) {
           {spec.lowStockThreshold > 0 && ` / 門檻 ${spec.lowStockThreshold}`}
         </Text>
       </View>
-      <View style={[styles.lowStockBadge, { backgroundColor: statusColor + "18" }]}>
-        <Text style={[styles.lowStockBadgeText, { color: statusColor }]}>
-          {status === "out" ? "缺貨" : "低庫存"}
-        </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={[styles.lowStockBadge, { backgroundColor: statusColor + "18" }]}>
+          <Text style={[styles.lowStockBadgeText, { color: statusColor }]}>
+            {status === "out" ? "缺貨" : "低庫存"}
+          </Text>
+        </View>
+        <Pressable
+          style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+          onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
+        >
+          <Text style={{ fontSize: 20, color: colors.primary, fontWeight: 'bold' }}>→</Text>
+        </Pressable>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
