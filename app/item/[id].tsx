@@ -329,7 +329,7 @@ export default function ItemDetailScreen() {
     ]);
   };
 
-  // 新規格物件
+  // 新規格物件 - 每次打開新增 Modal 時都重新生成 ID
   const newSpec: ItemSpec = useMemo(
     () => ({
       id: generateId(),
@@ -338,7 +338,7 @@ export default function ItemDetailScreen() {
       unit: "",
       lowStockThreshold: 0,
     }),
-    [isAddingSpec]
+    [isAddingSpec, item.id] // 加入 item.id 確保每次都重新計算
   );
 
   return (

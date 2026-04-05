@@ -21,6 +21,7 @@ import { useColors } from "@/hooks/use-colors";
 import { ItemSpec } from "@/lib/types";
 import { loadCategories, addCategory } from "@/lib/category-storage";
 import { loadUnits, addUnit } from "@/lib/unit-storage";
+import { generateId } from "@/lib/storage";
 
 export default function ItemFormScreen() {
   const { editId } = useLocalSearchParams<{ editId?: string }>();
@@ -107,7 +108,7 @@ export default function ItemFormScreen() {
     setSpecs([
       ...specs,
       {
-        id: `spec-${Date.now()}`,
+        id: generateId(),
         name: "",
         quantity: 0,
         unit: "",
