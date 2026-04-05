@@ -21,6 +21,7 @@ import { useInventory } from "@/lib/inventory-context";
 import { useColors } from "@/hooks/use-colors";
 import { ItemSpec, HistoryRecord, getSpecStockStatus, OperationType } from "@/lib/types";
 import { loadUnits } from "@/lib/unit-storage";
+import { generateId } from "@/lib/storage";
 
 // ==================== 規格卡片 ====================
 function SpecCardDetail({
@@ -329,13 +330,16 @@ export default function ItemDetailScreen() {
   };
 
   // 新規格物件
-  const newSpec: ItemSpec = {
-    id: `spec-${Date.now()}`,
-    name: "",
-    quantity: 0,
-    unit: "",
-    lowStockThreshold: 0,
-  };
+  const newSpec: ItemSpec = useMemo(
+    () => ({
+      id: generateId(),
+      name: "",
+      quantity: 0,
+      unit: "",
+      lowStockThreshold: 0,
+    }),
+    [isAddingSpec]
+  );
 
   return (
     <ScreenContainer containerClassName="bg-background">
