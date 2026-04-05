@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { View, Text, ScrollView, Pressable, StyleSheet, TouchableOpacity, FlatList, TextInput } from "react-native";
+import { View, Text, ScrollView, Pressable, StyleSheet, TouchableOpacity, FlatList } from "react-native";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -68,7 +68,7 @@ function LowStockCard({ item, spec }: { item: InventoryItem; spec: any }) {
           opacity: pressed ? 0.85 : 1,
         },
       ]}
-      onPress={() => { setSelectedItem({ item, spec }); setShowStockModal(true); }}
+      onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
     >
       <View style={styles.lowStockContent}>
         <Text style={[styles.lowStockName, { color: colors.foreground }]}>
@@ -94,11 +94,6 @@ export default function HomeScreen() {
   const router = useRouter();
   const { state } = useInventory();
   const [expandedLowStock, setExpandedLowStock] = useState(false);
-  const [showStockModal, setShowStockModal] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<{ item: InventoryItem; spec: any } | null>(null);
-  const [stockQuantity, setStockQuantity] = useState("");
-  const [stockReason, setStockReason] = useState("補貨");
-
 
   // 統計數據
   const stats = useMemo(() => {
@@ -287,99 +282,6 @@ export default function HomeScreen() {
           </View>
         )}
       </ScrollView>
-
-      {/* 入庫操作面板 */}
-      {showStockModal && selectedItem && (
-        <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                入庫 - {selectedItem.item.name} ({selectedItem.spec.name})
-              </Text>
-              <Pressable onPress={() => setShowStockModal(false)}>
-                <Text style={[styles.modalClose, { color: colors.muted }]}>✕</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.modalBody}>
-              <View style={styles.formGroup}>
-                <Text style={[styles.formLabel, { color: colors.foreground }]}>入庫數量</Text>
-                <View style={[styles.inputBox, { borderColor: colors.border }]}>
-                  <TextInput
-                    style={[styles.input, { color: colors.foreground }]}
-                    placeholder="輸入入庫數量"
-                    placeholderTextColor={colors.muted}
-                    keyboardType="number-pad"
-                    value={stockQuantity}
-                    onChangeText={setStockQuantity}
-                  />
-                  <Text style={[styles.inputUnit, { color: colors.muted }]}>
-                    {selectedItem.spec.unit}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={[styles.formLabel, { color: colors.foreground }]}>入庫原因</Text>
-                <View style={[styles.reasonBox, { borderColor: colors.border }]}>
-                  {["補貨", "退貨", "盤點調整"].map((reason) => (
-                    <Pressable
-                      key={reason}
-                      style={[
-                        styles.reasonButton,
-                        stockReason === reason && { backgroundColor: colors.primary },
-                      ]}
-                      onPress={() => setStockReason(reason)}
-                    >
-                      <Text
-                        style={[
-                          styles.reasonText,
-                          {
-                            color: stockReason === reason ? "#fff" : colors.foreground,
-                          },
-                        ]}
-                      >
-                        {reason}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.modalFooter}>
-              <Pressable
-                style={[styles.cancelButton, { borderColor: colors.border }]}
-                onPress={() => setShowStockModal(false)}
-              >
-                <Text style={[styles.cancelButtonText, { color: colors.foreground }]}>取消</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.confirmButton, { backgroundColor: colors.primary }]}
-                onPress={() => {
-                  if (stockQuantity && selectedItem) {
-                    const { dispatch } = require("@/lib/inventory-context").useInventory();
-                    dispatch({
-                      type: "ADD_STOCK",
-                      payload: {
-                        itemId: selectedItem.item.id,
-                        specId: selectedItem.spec.id,
-                        quantity: parseInt(stockQuantity),
-                        reason: stockReason,
-                      },
-                    });
-                    setShowStockModal(false);
-                    setStockQuantity("");
-                    setStockReason("補貨");
-                  }
-                }}
-              >
-                <Text style={styles.confirmButtonText}>確認入庫</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      )}
     </ScreenContainer>
   );
 }
