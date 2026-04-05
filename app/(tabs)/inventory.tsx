@@ -10,6 +10,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from "react-native";
 import { useState, useEffect } from "react";
 import { useRouter } from "expo-router";
@@ -432,45 +433,47 @@ export default function InventoryScreen() {
       </View>
 
       {/* 分類篩選 */}
-      <FlatList
-        data={[{ id: "all", name: "全部" }, ...categories.map((c: string) => ({ id: c, name: c }))]}
-        keyExtractor={(item) => item.id}
+      <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.categoryFilter}
-        renderItem={({ item }) => (
-          <Pressable
-            style={[
-              styles.categoryTag,
-              {
-                backgroundColor:
-                  (item.id === "all" && !selectedCategory) || selectedCategory === item.id
-                    ? colors.primary
-                    : colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-            onPress={() =>
-              setSelectedCategory(item.id === "all" ? null : item.id)
-            }
-          >
-            <Text
-              numberOfLines={1}
+      >
+        {[{ id: "all", name: "全部" }, ...categories.map((c: string) => ({ id: c, name: c }))].map(
+          (item) => (
+            <Pressable
+              key={item.id}
               style={[
-                styles.categoryTagText,
+                styles.categoryTag,
                 {
-                  color:
+                  backgroundColor:
                     (item.id === "all" && !selectedCategory) || selectedCategory === item.id
-                      ? "#fff"
-                      : colors.foreground,
+                      ? colors.primary
+                      : colors.surface,
+                  borderColor: colors.border,
                 },
               ]}
+              onPress={() =>
+                setSelectedCategory(item.id === "all" ? null : item.id)
+              }
             >
-              {item.name}
-            </Text>
-          </Pressable>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.categoryTagText,
+                  {
+                    color:
+                      (item.id === "all" && !selectedCategory) || selectedCategory === item.id
+                        ? "#fff"
+                        : colors.foreground,
+                  },
+                ]}
+              >
+                {item.name}
+              </Text>
+            </Pressable>
+          )
         )}
-      />
+      </ScrollView>
 
       {/* 商品列表 */}
       {filtered.length === 0 ? (
@@ -552,18 +555,21 @@ const styles = StyleSheet.create({
   },
   categoryFilter: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     gap: 8,
+    alignItems: "center",
   },
   categoryTag: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
     borderWidth: 0.5,
-    maxWidth: 100, // 限制最大寬度
+    minWidth: 50,
+    alignItems: "center",
+    justifyContent: "center",
   },
   categoryTagText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   listContent: {
