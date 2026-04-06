@@ -184,3 +184,9 @@
 - [x] Modal 顯示當前庫存、入庫數量、備註等字段
 - [x] 支援入庫操作並自動更新數據
 - [x] 測試入庫 Modal 功能
+
+## Bug 修複 - Maximum update depth exceeded 錯誤
+- [x] 檢查庫存頁面的 useEffect 依賴項
+- [x] 修與 params 和 state.items 依賴項導致的無限迴圈
+- [x] 確保 useEffect 只在必要時觸發
+- [x] 測試修複後的功能

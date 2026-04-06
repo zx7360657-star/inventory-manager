@@ -362,7 +362,7 @@ export default function InventoryScreen() {
         setQuickAdjust({ item, spec, type: "in" });
       }
     }
-  }, [params, state.items]);
+  }, [params.showStockModal, params.itemId, params.specId, state.items.length]);
 
   // 載入分類 - 每當 items 變更時都重新載入
   useEffect(() => {
