@@ -88,7 +88,7 @@ function LowStockCard({ item, spec }: { item: InventoryItem; spec: any }) {
         </View>
         <Pressable
           style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
-          onPress={() => router.push({ pathname: "/item/[id]", params: { id: item.id } })}
+          onPress={() => router.push({ pathname: "/(tabs)/inventory", params: { showStockModal: "true", itemId: item.id, specId: spec.id } })}
         >
           <Text style={{ fontSize: 20, color: colors.primary, fontWeight: 'bold' }}>→</Text>
         </Pressable>

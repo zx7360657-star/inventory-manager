@@ -13,7 +13,7 @@ import {
   ScrollView,
 } from "react-native";
 import { useState, useEffect } from "react";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -346,9 +346,23 @@ export default function InventoryScreen() {
   const [categories, setCategories] = useState<string[]>([]);
   const [quickAdjust, setQuickAdjust] = useState<{
     item: InventoryItem;
+
     spec: ItemSpec;
     type: "in" | "out";
   } | null>(null);
+
+  const params = useLocalSearchParams();
+
+  // 處理來自首頁的入庫請求
+  useEffect(() => {
+    if (params.showStockModal === "true" && params.itemId && params.specId) {
+      const item = state.items.find((i) => i.id === params.itemId);
+      const spec = item?.specs.find((s) => s.id === params.specId);
+      if (item && spec) {
+        setQuickAdjust({ item, spec, type: "in" });
+      }
+    }
+  }, [params, state.items]);
 
   // 載入分類 - 每當 items 變更時都重新載入
   useEffect(() => {
