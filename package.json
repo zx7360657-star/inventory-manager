@@ -16,7 +16,10 @@
     "db:push": "drizzle-kit generate && drizzle-kit migrate",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "qr": "node scripts/generate_qr.mjs"
+    "qr": "node scripts/generate_qr.mjs",
+    "web:build": "expo export --platform web --output-dir dist/web",
+    "web:serve": "npx serve dist/web -l 3000",
+    "web:build:serve": "pnpm web:build && pnpm web:serve"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

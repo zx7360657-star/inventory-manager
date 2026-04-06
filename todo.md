@@ -190,3 +190,10 @@
 - [x] 修與 params 和 state.items 依賴項導致的無限迴圈
 - [x] 確保 useEffect 只在必要時觸發
 - [x] 測試修複後的功能
+
+## 功能改進 - Web App 優化
+- [x] 分析當前 Expo 應用的結構與依賴
+- [x] 配置 Web 平台優化與響應式設計
+- [x] 測試 Web App 功能與相容性
+- [x] 部署 Web App 並生成可分享的 URL
+- [x] 確保 Web 版本的所有功能正常運作
